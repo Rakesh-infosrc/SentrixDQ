@@ -1,0 +1,2 @@
+# Databricks App production dependencies (repo root for source_code_path deploy)
+-r backend/requirements-databricks.txt

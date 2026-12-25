@@ -1,0 +1,348 @@
+{
+  "validation": {
+    "mode": "local",
+    "base_url": null,
+    "summary": {
+      "total": 20,
+      "passed": 20,
+      "failed_p0": 0,
+      "failed_p1": 0
+    },
+    "checks": [
+      {
+        "id": "app_package",
+        "category": "deployment",
+        "name": "Databricks Apps deployment package",
+        "passed": true,
+        "severity": "P0",
+        "detail": "missing=none",
+        "duration_ms": 2.43,
+        "evidence": {
+          "root_app_yaml": true
+        }
+      },
+      {
+        "id": "native_flags",
+        "category": "deployment",
+        "name": "Production platform flags",
+        "passed": true,
+        "severity": "P0",
+        "detail": "native production flags",
+        "duration_ms": 2.12,
+        "evidence": {
+          "delta_only": true,
+          "workflow_scheduler": true
+        }
+      },
+      {
+        "id": "warehouse_binding",
+        "category": "sql_warehouse",
+        "name": "SQL Warehouse binding env",
+        "passed": true,
+        "severity": "P0",
+        "detail": "host=True http_path=True",
+        "duration_ms": 0.28,
+        "evidence": {
+          "host": "adb-test.azuredatabricks.net",
+          "http_path": "/sql/1.0/warehouses/abc123"
+        }
+      },
+      {
+        "id": "workspace_identity",
+        "category": "identity",
+        "name": "Workspace Identity enabled",
+        "passed": true,
+        "severity": "P0",
+        "detail": "workspace identity active",
+        "duration_ms": 0.01,
+        "evidence": {}
+      },
+      {
+        "id": "obo_auth_me",
+        "category": "identity",
+        "name": "OBO / workspace auth /auth/me",
+        "passed": "prod.validator@workspace.local",
+        "severity": "P0",
+        "detail": "status=200 user=prod.validator@workspace.local",
+        "duration_ms": 48.87,
+        "evidence": {
+          "user_id": "ws-prod.validator@workspace.local",
+          "username": "prod.validator@workspace.local",
+          "role": "USER",
+          "name": "prod.validator@workspace.local",
+          "allowed_datasources": [],
+          "allowed_connections": [
+            "workspace-native",
+            "*"
+          ],
+          "allowed_tables": [
+            "*"
+          ],
+          "allowed_dashboards": [
+            "*"
+          ],
+          "assigned_application_ids": [],
+          "my_applications": []
+        }
+      },
+      {
+        "id": "multi_user",
+        "category": "identity",
+        "name": "Multi-user identity resolution",
+        "passed": true,
+        "severity": "P1",
+        "detail": "users=user.a@corp.com,user.b@corp.com",
+        "duration_ms": 0.38,
+        "evidence": {
+          "distinct": true
+        }
+      },
+      {
+        "id": "health",
+        "category": "health",
+        "name": "Health endpoint",
+        "passed": true,
+        "severity": "P0",
+        "detail": "{\"status\":\"ok\",\"service\":\"dq-demo-backend\"}",
+        "duration_ms": 19.45,
+        "evidence": {}
+      },
+      {
+        "id": "ready",
+        "category": "health",
+        "name": "Readiness endpoint",
+        "passed": true,
+        "severity": "P0",
+        "detail": "{\"status\": \"ready\", \"platform\": \"databricks\", \"checks\": [{\"name\": \"application\", \"status\": \"ok\", \"detail\": \"FastAPI process is running\"}, {\"name\": \"workspace_identity\", \"status\": \"ok\", \"detail\": \"active\"}, {\"name\": \"delta\", \"status\": \"skipped\", \"detail\": \"Warehouse credentials not available yet; ski",
+        "duration_ms": 14.33,
+        "evidence": {
+          "status": "ready",
+          "platform": "databricks",
+          "checks": [
+            {
+              "name": "application",
+              "status": "ok",
+              "detail": "FastAPI process is running"
+            },
+            {
+              "name": "workspace_identity",
+              "status": "ok",
+              "detail": "active"
+            },
+            {
+              "name": "delta",
+              "status": "skipped",
+              "detail": "Warehouse credentials not available yet; skipped until workspace binding"
+            },
+            {
+              "name": "sql_warehouse",
+              "status": "skipped",
+              "detail": "Warehouse credentials not bound; skipped until Apps sql-warehouse resource"
+            },
+            {
+              "name": "scheduler",
+              "status": "skipped",
+              "detail": "SCHEDULER_SECRET_TOKEN not set; configure before enabling workflow tick"
+            }
+          ]
+        }
+      },
+      {
+        "id": "uc_connections",
+        "category": "catalog",
+        "name": "Unity Catalog connection binding",
+        "passed": true,
+        "severity": "P0",
+        "detail": "connection=workspace-native",
+        "duration_ms": 0.38,
+        "evidence": {
+          "id": "workspace-native",
+          "datasource": "databricks",
+          "connection_name": "Databricks Workspace",
+          "environment": "PROD",
+          "region": null,
+          "description": "Auto-bound workspace connection (Databricks App identity).",
+          "owner_team": "platform",
+          "created_at": "2026-07-03T10:57:45.407009+00:00",
+          "updated_at": "2026-07-03T10:57:45.407009+00:00",
+          "last_tested_at": "2026-07-03T10:57:45.407009+00:00",
+          "test_status": "connected",
+          "test_error": null,
+          "test_latency_ms": null,
+          "is_active": true,
+          "inventory_table_count": 0,
+          "catalog_table_count": 0,
+          "catalog_last_discovered_at": null,
+          "catalog_scan_status": "idle",
+          "created_by": "workspace-identity",
+          "storage_mode": "external",
+          "s3_root": null,
+          "catalog_name": "dq_bootstrap"
+        }
+      },
+      {
+        "id": "delta_metadata",
+        "category": "delta",
+        "name": "Delta metadata registry",
+        "passed": true,
+        "severity": "P0",
+        "detail": "delta_rows=1",
+        "duration_ms": 0.43,
+        "evidence": {
+          "ids": [
+            "workspace-native"
+          ]
+        }
+      },
+      {
+        "id": "dashboard_api",
+        "category": "dashboard",
+        "name": "Dashboard API reachable",
+        "passed": true,
+        "severity": "P1",
+        "detail": "status=200",
+        "duration_ms": 87.96,
+        "evidence": {}
+      },
+      {
+        "id": "catalog_config_latency",
+        "category": "performance",
+        "name": "Catalog config latency < 5s",
+        "passed": true,
+        "severity": "P1",
+        "detail": "latency_ms=17",
+        "duration_ms": 17.0,
+        "evidence": {
+          "latency_ms": 16.99710008688271
+        }
+      },
+      {
+        "id": "no_local_secrets",
+        "category": "security",
+        "name": "Local secrets disabled",
+        "passed": true,
+        "severity": "P0",
+        "detail": "local credentials not loaded in prod",
+        "duration_ms": 0.02,
+        "evidence": {}
+      },
+      {
+        "id": "pat_blocked",
+        "category": "security",
+        "name": "Manual PAT onboarding blocked",
+        "passed": true,
+        "severity": "P0",
+        "detail": "status=403",
+        "duration_ms": 246.99,
+        "evidence": {}
+      },
+      {
+        "id": "scheduler_auth",
+        "category": "security",
+        "name": "Scheduler endpoint requires token",
+        "passed": true,
+        "severity": "P0",
+        "detail": "status=401 (expect 401 without token)",
+        "duration_ms": 27.53,
+        "evidence": {}
+      },
+      {
+        "id": "workflow_mode",
+        "category": "scheduler",
+        "name": "Workflow scheduler mode",
+        "passed": true,
+        "severity": "P0",
+        "detail": "workflow scheduler active",
+        "duration_ms": 0.03,
+        "evidence": {}
+      },
+      {
+        "id": "orchestrator_script",
+        "category": "scheduler",
+        "name": "Workflow orchestrator script",
+        "passed": true,
+        "severity": "P0",
+        "detail": "C:\\Users\\Gokulakrishnan\\Desktop\\DQ_framework\\DQ_DBX_apps\\deployment\\workflows\\dq_orchestrator.py",
+        "duration_ms": 2.09,
+        "evidence": {}
+      },
+      {
+        "id": "queue_recovery",
+        "category": "scheduler",
+        "name": "Queue restart recovery primitives",
+        "passed": true,
+        "severity": "P1",
+        "detail": "queue adapter supports pull/ack",
+        "duration_ms": 0.16,
+        "evidence": {}
+      },
+      {
+        "id": "not_found",
+        "category": "errors",
+        "name": "Unknown route error handling",
+        "passed": true,
+        "severity": "P2",
+        "detail": "status=200",
+        "duration_ms": 28.73,
+        "evidence": {}
+      },
+      {
+        "id": "scheduler_unauth",
+        "category": "errors",
+        "name": "Scheduler trigger rejects missing token",
+        "passed": true,
+        "severity": "P0",
+        "detail": "status=401",
+        "duration_ms": 16.69,
+        "evidence": {}
+      }
+    ]
+  },
+  "benchmark": {
+    "samples": {
+      "/health": [
+        9.364299941807985,
+        9.939800016582012,
+        8.631200063973665
+      ],
+      "/ready": [
+        9.812700096517801,
+        16.31550001911819,
+        17.213599989190698
+      ],
+      "/api/workspace/config": [
+        19.329700153321028,
+        20.94680001027882,
+        18.93599983304739
+      ],
+      "/api/auth/me": [
+        14.33579996228218,
+        15.023200074210763,
+        18.38400005362928
+      ]
+    },
+    "summary": {
+      "/health": {
+        "min_ms": 8.63,
+        "max_ms": 9.94,
+        "avg_ms": 9.31
+      },
+      "/ready": {
+        "min_ms": 9.81,
+        "max_ms": 17.21,
+        "avg_ms": 14.45
+      },
+      "/api/workspace/config": {
+        "min_ms": 18.94,
+        "max_ms": 20.95,
+        "avg_ms": 19.74
+      },
+      "/api/auth/me": {
+        "min_ms": 14.34,
+        "max_ms": 18.38,
+        "avg_ms": 15.91
+      }
+    }
+  },
+  "p0_blockers": []
+}

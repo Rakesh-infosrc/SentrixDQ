@@ -1,0 +1,18 @@
+{
+  "connections": [
+    {
+      "id": "00000000-0000-0000-0000-000000000001",
+      "datasource": "databricks",
+      "connection_name": "example-connection",
+      "environment": "DEV",
+      "catalog_name": "dq_bootstrap",
+      "storage_mode": "managed",
+      "is_active": true,
+      "scope_enabled": false,
+      "allowed_databases": [],
+      "allowed_schemas": [],
+      "allowed_tables": [],
+      "allowed_dashboards": []
+    }
+  ]
+}

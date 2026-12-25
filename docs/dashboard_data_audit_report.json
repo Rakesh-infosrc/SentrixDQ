@@ -1,0 +1,304 @@
+{
+  "audit_started_at": "2026-06-18T12:17:58.566266+00:00",
+  "step4_connection_scope": {
+    "connection_id_registry": "5402b4d3-7e6e-48fc-8138-eaad53fcec90",
+    "connection_name": "Gokul's DBX",
+    "catalog_name_from_registry": "dq_data_5402b4d37e6e",
+    "allowed_tables": [
+      "workspace.dqx_test1.bad_customer_transactions_1500",
+      "sales_medallian.gold.gold_sales_summary",
+      "workspace.synthetic_data.novel_content_discovery_attribution"
+    ]
+  },
+  "step1_delta_tables": {
+    "catalog": "dq_data_5402b4d37e6e",
+    "tables": {
+      "results.table_runs": {
+        "fqn": "`dq_data_5402b4d37e6e`.`results`.`table_runs`",
+        "row_count": 0,
+        "latest_timestamp": null,
+        "sample_rows": []
+      },
+      "results.rule_results": {
+        "fqn": "`dq_data_5402b4d37e6e`.`results`.`rule_results`",
+        "row_count": 14,
+        "latest_timestamp": "2026-06-18 11:35:50.369923+00:00",
+        "sample_rows": [
+          {
+            "result_id": "EXEC--f32709e7-a731-4694-b572-99ec4b8635dc--RULE--R-7",
+            "doc_id": "EXEC--f32709e7-a731-4694-b572-99ec4b8635dc--RULE--R-7",
+            "run_id": "f32709e7-a731-4694-b572-99ec4b8635dc",
+            "execution_id": "f32709e7-a731-4694-b572-99ec4b8635dc",
+            "rule_id": "R-7",
+            "rule_name": "R-7",
+            "connection_id": "5402b4d3-7e6e-48fc-8138-eaad53fcec90",
+            "datasource": "databricks",
+            "catalog_name": "sales_medallian",
+            "schema_name": "gold",
+            "table_name": "sales_medallian.gold.gold_sales_summary",
+            "column_name": "total_orders",
+            "rule_type": "expect_column_to_exist",
+            "expectation": "expect_column_to_exist",
+            "status": "PASS",
+            "failed_count": 0,
+            "passed_count": null,
+            "unexpected_count": 0,
+            "total_count": null,
+            "execution_time_ms": 3187.939697265625,
+            "severity": null,
+            "execution_ts": "2026-06-18 11:35:50.369923+00:00",
+            "created_at": "2026-06-18 11:35:50.369923+00:00",
+            "result_date": "2026-06-18",
+            "details_json": "{\"success\":true,\"result\":{},\"exception_info\":{\"raised_exception\":false,\"exception_traceback\":null,\"exception_message\":null},\"unexpected_count\":0,\"column\":\"total_orders\",\"explanation\":\"Structural check PASSED: The required column 'total_orders' was found in the table schema.\"}",
+            "document_json": "{\"result_id\":\"EXEC--f32709e7-a731-4694-b572-99ec4b8635dc--RULE--R-7\",\"run_id\":\"f32709e7-a731-4694-b572-99ec4b8635dc\",\"execution_id\":\"f32709e7-a731-4694-b572-99ec4b8635dc\",\"rule_id\":\"R-7\",\"datasource\":\"databricks\",\"table_name\":\"sales_medallian.gold.gold_sales_summary\",\"connection_id\":\"5402b4d3-7e6e-48fc-8138-eaad53fcec90\",\"expectation\":\"expect_column_to_exist\",\"status\":\"PASS\",\"expected_value\":{\"column\":\"total_orders\"},\"actual_value\":null,\"unexpected_count\":0,\"total_count\":null,\"execution_ts\":\"2026-06-18T11:35:50.369923+00:00\",\"execution_duration_ms\":3187.9396438598633,\"sample_failed_rows_uri\":null,\"details_json\":{\"success\":true,\"result\":{},\"exception_info\":{\"raised_exception\":false,\"exception_traceback\":null,\"exception_message\":null},\"unexpected_count\":0,\"column\":\"total_orders\",\"explanation\":\"Structural check PASSED: The required column 'total_orders' was found in the table schema.\"},\"explanation\":\"Structural check PASSED: The required column 'total_orders' was found in the table schema.\"}"
+          },
+          {
+            "result_id": "EXEC--432f1313-74ca-403a-9465-956c56f66a32--RULE--R-6",
+            "doc_id": "EXEC--432f1313-74ca-403a-9465-956c56f66a32--RULE--R-6",
+            "run_id": "432f1313-74ca-403a-9465-956c56f66a32",
+            "execution_id": "432f1313-74ca-403a-9465-956c56f66a32",
+            "rule_id": "R-6",
+            "rule_name": "R-6",
+            "connection_id": "5402b4d3-7e6e-48fc-8138-eaad53fcec90",
+            "datasource": "databricks",
+            "catalog_name": "sales_medallian",
+            "schema_name": "gold",
+            "table_name": "sales_medallian.gold.gold_sales_summary",
+            "column_name": "region",
+            "rule_type": "expect_column_to_exist",
+            "expectation": "expect_column_to_exist",
+            "status": "PASS",
+            "failed_count": 0,
+            "passed_count": null,
+            "unexpected_count": 0,
+            "total_count": null,
+            "execution_time_ms": 3879.224853515625,
+            "severity": null,
+            "execution_ts": "2026-06-18 11:26:45.278293+00:00",
+            "created_at": "2026-06-18 11:26:45.278293+00:00",
+            "result_date": "2026-06-18",
+            "details_json": "{\"success\":true,\"result\":{},\"exception_info\":{\"raised_exception\":false,\"exception_traceback\":null,\"exception_message\":null},\"unexpected_count\":0,\"column\":\"region\",\"explanation\":\"Structural check PASSED: The required column 'region' was found in the table schema.\"}",
+            "document_json": "{\"result_id\":\"EXEC--432f1313-74ca-403a-9465-956c56f66a32--RULE--R-6\",\"run_id\":\"432f1313-74ca-403a-9465-956c56f66a32\",\"execution_id\":\"432f1313-74ca-403a-9465-956c56f66a32\",\"rule_id\":\"R-6\",\"datasource\":\"databricks\",\"table_name\":\"sales_medallian.gold.gold_sales_summary\",\"connection_id\":\"5402b4d3-7e6e-48fc-8138-eaad53fcec90\",\"expectation\":\"expect_column_to_exist\",\"status\":\"PASS\",\"expected_value\":{\"column\":\"region\"},\"actual_value\":null,\"unexpected_count\":0,\"total_count\":null,\"execution_ts\":\"2026-06-18T11:26:45.278293+00:00\",\"execution_duration_ms\":3879.2247772216797,\"sample_failed_rows_uri\":null,\"details_json\":{\"success\":true,\"result\":{},\"exception_info\":{\"raised_exception\":false,\"exception_traceback\":null,\"exception_message\":null},\"unexpected_count\":0,\"column\":\"region\",\"explanation\":\"Structural check PASSED: The required column 'region' was found in the table schema.\"},\"explanation\":\"Structural check PASSED: The required column 'region' was found in the table schema.\"}"
+          },
+          {
+            "result_id": "EXEC--f8b0ccde-b64f-4f10-94a6-d9c72b3e8841--RULE--R-7",
+            "doc_id": "EXEC--f8b0ccde-b64f-4f10-94a6-d9c72b3e8841--RULE--R-7",
+            "run_id": "f8b0ccde-b64f-4f10-94a6-d9c72b3e8841",
+            "execution_id": "f8b0ccde-b64f-4f10-94a6-d9c72b3e8841",
+            "rule_id": "R-7",
+            "rule_name": "R-7",
+            "connection_id": "5402b4d3-7e6e-48fc-8138-eaad53fcec90",
+            "datasource": "databricks",
+            "catalog_name": "sales_medallian",
+            "schema_name": "gold",
+            "table_name": "sales_medallian.gold.gold_sales_summary",
+            "column_name": "total_orders",
+            "rule_type": "expect_column_to_exist",
+            "expectation": "expect_column_to_exist",
+            "status": "PASS",
+            "failed_count": 0,
+            "passed_count": null,
+            "unexpected_count": 0,
+            "total_count": null,
+            "execution_time_ms": 3597.181884765625,
+            "severity": null,
+            "execution_ts": "2026-06-18 11:24:32.343667+00:00",
+            "created_at": "2026-06-18 11:24:32.343667+00:00",
+            "result_date": "2026-06-18",
+            "details_json": "{\"success\":true,\"result\":{},\"exception_info\":{\"raised_exception\":false,\"exception_traceback\":null,\"exception_message\":null},\"unexpected_count\":0,\"column\":\"total_orders\",\"explanation\":\"Structural check PASSED: The required column 'total_orders' was found in the table schema.\"}",
+            "document_json": "{\"result_id\":\"EXEC--f8b0ccde-b64f-4f10-94a6-d9c72b3e8841--RULE--R-7\",\"run_id\":\"f8b0ccde-b64f-4f10-94a6-d9c72b3e8841\",\"execution_id\":\"f8b0ccde-b64f-4f10-94a6-d9c72b3e8841\",\"rule_id\":\"R-7\",\"datasource\":\"databricks\",\"table_name\":\"sales_medallian.gold.gold_sales_summary\",\"connection_id\":\"5402b4d3-7e6e-48fc-8138-eaad53fcec90\",\"expectation\":\"expect_column_to_exist\",\"status\":\"PASS\",\"expected_value\":{\"column\":\"total_orders\"},\"actual_value\":null,\"unexpected_count\":0,\"total_count\":null,\"execution_ts\":\"2026-06-18T11:24:32.343667+00:00\",\"execution_duration_ms\":3597.181797027588,\"sample_failed_rows_uri\":null,\"details_json\":{\"success\":true,\"result\":{},\"exception_info\":{\"raised_exception\":false,\"exception_traceback\":null,\"exception_message\":null},\"unexpected_count\":0,\"column\":\"total_orders\",\"explanation\":\"Structural check PASSED: The required column 'total_orders' was found in the table schema.\"},\"explanation\":\"Structural check PASSED: The required column 'total_orders' was found in the table schema.\"}"
+          }
+        ]
+      },
+      "results.table_summaries": {
+        "fqn": "`dq_data_5402b4d37e6e`.`results`.`table_summaries`",
+        "row_count": 2,
+        "latest_timestamp": "2026-06-18 11:37:04.231595+00:00",
+        "sample_rows": [
+          {
+            "doc_id": "5402b4d3-7e6e-48fc-8138-eaad53fcec90::databricks::sales_medallian.gold.gold_sales_summary",
+            "connection_id": "5402b4d3-7e6e-48fc-8138-eaad53fcec90",
+            "datasource": "databricks",
+            "table_name": "sales_medallian.gold.gold_sales_summary",
+            "latest_execution_id": "f32709e7-a731-4694-b572-99ec4b8635dc",
+            "latest_score": 100.0,
+            "latest_dq_score": 100.0,
+            "last_run_status": "SUCCESS",
+            "last_run_time": "2026-06-18 11:35:50.369923+00:00",
+            "latest_ts": "2026-06-18 11:35:50.369923+00:00",
+            "failed_rules": 0,
+            "fail_count_24h": 0,
+            "incident_count": 0,
+            "anomaly_open_count": 0,
+            "updated_at": "2026-06-18 11:37:04.231595+00:00",
+            "document_json": "{\"doc_id\":\"5402b4d3-7e6e-48fc-8138-eaad53fcec90::databricks::sales_medallian.gold.gold_sales_summary\",\"datasource\":\"databricks\",\"table_name\":\"sales_medallian.gold.gold_sales_summary\",\"connection_id\":\"5402b4d3-7e6e-48fc-8138-eaad53fcec90\",\"latest_execution_id\":\"f32709e7-a731-4694-b572-99ec4b8635dc\",\"latest_ts\":\"2026-06-18T11:35:50.369923+00:00\",\"latest_dq_score\":100.0,\"fail_count_24h\":0,\"anomaly_open_count\":0,\"trend_7d\":[]}"
+          },
+          {
+            "doc_id": "5402b4d3-7e6e-48fc-8138-eaad53fcec90::databricks::workspace.synthetic_data.novel_content_discovery_attribution",
+            "connection_id": "5402b4d3-7e6e-48fc-8138-eaad53fcec90",
+            "datasource": "databricks",
+            "table_name": "workspace.synthetic_data.novel_content_discovery_attribution",
+            "latest_execution_id": "ac900a6a-1ff3-41ef-90f3-a9391eb83e79",
+            "latest_score": 100.0,
+            "latest_dq_score": 100.0,
+            "last_run_status": "SUCCESS",
+            "last_run_time": "2026-06-18 11:20:38.564996+00:00",
+            "latest_ts": "2026-06-18 11:20:38.564996+00:00",
+            "failed_rules": 0,
+            "fail_count_24h": 0,
+            "incident_count": 0,
+            "anomaly_open_count": 0,
+            "updated_at": "2026-06-18 11:22:12.195666+00:00",
+            "document_json": "{\"doc_id\":\"5402b4d3-7e6e-48fc-8138-eaad53fcec90::databricks::workspace.synthetic_data.novel_content_discovery_attribution\",\"datasource\":\"databricks\",\"table_name\":\"workspace.synthetic_data.novel_content_discovery_attribution\",\"connection_id\":\"5402b4d3-7e6e-48fc-8138-eaad53fcec90\",\"latest_execution_id\":\"ac900a6a-1ff3-41ef-90f3-a9391eb83e79\",\"latest_ts\":\"2026-06-18T11:20:38.564996+00:00\",\"latest_dq_score\":100.0,\"fail_count_24h\":0,\"anomaly_open_count\":0,\"trend_7d\":[]}"
+          }
+        ]
+      },
+      "results.score_history": {
+        "fqn": "`dq_data_5402b4d37e6e`.`results`.`score_history`",
+        "row_count": 0,
+        "latest_timestamp": null,
+        "sample_rows": []
+      },
+      "snapshots.widget_snapshots": {
+        "fqn": "`dq_data_5402b4d37e6e`.`snapshots`.`widget_snapshots`",
+        "row_count": 0,
+        "latest_timestamp": null,
+        "sample_rows": [],
+        "sample_error": "[UNRESOLVED_COLUMN.WITH_SUGGESTION] A column, variable, or function parameter with name `connection_id` cannot be resolved. Did you mean one of the following? [`snapshot_id`, `user_id`, `connection_scope_key`, `env`, `document_json`]. SQLSTATE: 42703; line 1 pos 168"
+      }
+    }
+  },
+  "step2_governance_trace": {
+    "stage_counts": {
+      "raw_summaries": 2,
+      "postgres_failing_rows": 0,
+      "merged_failing": 0,
+      "after_is_failure_table": 0,
+      "filtered_out_by_is_failure_table": 0,
+      "table_configs": 4
+    },
+    "postgres_failing_rows": [],
+    "summary_failures_with_decay": [],
+    "kept_assets": [],
+    "filtered_out": []
+  },
+  "step2b_failing_query": {
+    "governance_sql": "DatabricksResultsRepository.list_failing_tables_latest_run_in_window (CTE latest + JOIN rule_results HAVING rules_failed > 0)",
+    "catalog_used_by_repo": "dq_data_5402b4d37e6e",
+    "failing_tables_24h": [],
+    "failing_tables_168h": [],
+    "rule_results_by_status": [
+      {
+        "status": "FAIL",
+        "c": 6
+      },
+      {
+        "status": "ERROR",
+        "c": 1
+      },
+      {
+        "status": "PASS",
+        "c": 7
+      }
+    ]
+  },
+  "step3_rule_failure_chain": {
+    "picked_table": "databricks.workspace.synthetic_data.novel_content_discovery_attribution",
+    "execution_id": "e7a4f37e-cfee-4ab8-8ff7-5103fb849b69",
+    "failed_rule_sample": {
+      "datasource": "databricks",
+      "table_name": "workspace.synthetic_data.novel_content_discovery_attribution",
+      "execution_id": "e7a4f37e-cfee-4ab8-8ff7-5103fb849b69",
+      "rule_id": "R-5",
+      "status": "ERROR",
+      "execution_ts": "2026-06-18 10:59:24.791613+00:00"
+    },
+    "rule_results_for_execution": [
+      {
+        "rule_id": "R-5",
+        "status": "ERROR"
+      }
+    ],
+    "table_runs_row": null,
+    "table_summaries_row": {
+      "doc_id": "5402b4d3-7e6e-48fc-8138-eaad53fcec90::databricks::workspace.synthetic_data.novel_content_discovery_attribution",
+      "connection_id": "5402b4d3-7e6e-48fc-8138-eaad53fcec90",
+      "datasource": "databricks",
+      "table_name": "workspace.synthetic_data.novel_content_discovery_attribution",
+      "latest_execution_id": "ac900a6a-1ff3-41ef-90f3-a9391eb83e79",
+      "latest_score": 100.0,
+      "latest_dq_score": 100.0,
+      "last_run_status": "SUCCESS",
+      "last_run_time": "2026-06-18 11:20:38.564996+00:00",
+      "latest_ts": "2026-06-18 11:20:38.564996+00:00",
+      "failed_rules": 0,
+      "fail_count_24h": 0,
+      "incident_count": 0,
+      "anomaly_open_count": 0,
+      "updated_at": "2026-06-18 11:22:12.195666+00:00",
+      "document_json": "{\"doc_id\":\"5402b4d3-7e6e-48fc-8138-eaad53fcec90::databricks::workspace.synthetic_data.novel_content_discovery_attribution\",\"datasource\":\"databricks\",\"table_name\":\"workspace.synthetic_data.novel_content_discovery_attribution\",\"connection_id\":\"5402b4d3-7e6e-48fc-8138-eaad53fcec90\",\"latest_execution_id\":\"ac900a6a-1ff3-41ef-90f3-a9391eb83e79\",\"latest_ts\":\"2026-06-18T11:20:38.564996+00:00\",\"latest_dq_score\":100.0,\"fail_count_24h\":0,\"anomaly_open_count\":0,\"trend_7d\":[]}"
+    },
+    "in_list_failing_tables_168h": [],
+    "chain_ok": {
+      "rule_results_has_fail": true,
+      "table_runs_exists": false,
+      "table_summaries_exists": true,
+      "summary_fail_count": 0,
+      "in_governance_failing_query": false
+    }
+  },
+  "step5_snapshots": {
+    "connection_catalog": "dq_data_5402b4d37e6e",
+    "connection_catalog_fqn": "`dq_data_5402b4d37e6e`.`snapshots`.`widget_snapshots`",
+    "widget_snapshots_in_connection_catalog": {},
+    "bootstrap_catalog_fqn": "`dq_bootstrap`.`snapshots`.`widget_snapshots`",
+    "bootstrap_catalog_snapshots": [],
+    "note": "Governance uses in-memory cache (60s TTL), NOT widget_snapshots"
+  },
+  "step6_api_performance": {
+    "api_timings": [
+      {
+        "endpoint": "GET /dashboard/shell",
+        "elapsed_sec": 120.031,
+        "classification": "RED",
+        "error": "timed out"
+      },
+      {
+        "endpoint": "GET /dashboard/widgets/kpi-context",
+        "elapsed_sec": 120.027,
+        "classification": "RED",
+        "error": "timed out"
+      },
+      {
+        "endpoint": "GET /dashboard/governance (monitored 24h)",
+        "elapsed_sec": 120.033,
+        "classification": "RED",
+        "error": "timed out"
+      },
+      {
+        "endpoint": "GET /dashboard/governance (all 24h)",
+        "elapsed_sec": 120.024,
+        "classification": "RED",
+        "error": "timed out"
+      },
+      {
+        "endpoint": "GET /dashboard/widgets/feed-failures",
+        "elapsed_sec": 120.022,
+        "classification": "RED",
+        "error": "timed out"
+      },
+      {
+        "endpoint": "GET /dashboard/widgets/priority-assets",
+        "elapsed_sec": 120.018,
+        "classification": "RED",
+        "error": "timed out"
+      },
+      {
+        "endpoint": "GET /dashboard/rule-trends",
+        "elapsed_sec": 120.034,
+        "classification": "RED",
+        "error": "timed out"
+      }
+    ]
+  }
+}

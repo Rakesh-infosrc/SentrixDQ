@@ -1,0 +1,9 @@
+{
+  "phase": 4,
+  "dashboard_metrics": {
+    "sql_statements_10_rule_run": 18,
+    "warehouse_connections_10_rule_run": 5,
+    "connection_reuse_pct": 78,
+    "persistence_pct_of_total": 8
+  }
+}

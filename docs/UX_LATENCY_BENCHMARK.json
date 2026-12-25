@@ -1,0 +1,222 @@
+{
+  "generated_at": "2026-06-28T10:53:14Z",
+  "base_url": "http://localhost:8002/api",
+  "connection_id": "c4fce040-f105-40dd-ab85-7eee34d4fe09",
+  "table": "workspace.synthetic_data.user_session_summary",
+  "workflows": [
+    {
+      "workflow": "1_application_startup",
+      "calls": 3,
+      "ok": 3,
+      "p50_ms": 2055.1,
+      "p95_ms": 2055.1,
+      "max_ms": 2059.3,
+      "endpoints": [
+        {
+          "name": "list_connections",
+          "method": "GET",
+          "path": "/integrations/databricks/connections",
+          "ms": 2059.3,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        },
+        {
+          "name": "catalog_settings",
+          "method": "GET",
+          "path": "/catalog/settings",
+          "ms": 2044.2,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        },
+        {
+          "name": "dashboard_shell",
+          "method": "GET",
+          "path": "/dashboard/shell?connection_ids=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 2055.1,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "workflow": "2_connection_selection_assets",
+      "calls": 1,
+      "ok": 1,
+      "p50_ms": 54563.3,
+      "p95_ms": 54563.3,
+      "max_ms": 54563.3,
+      "endpoints": [
+        {
+          "name": "catalog_tables",
+          "method": "GET",
+          "path": "/catalog/connections/c4fce040-f105-40dd-ab85-7eee34d4fe09/tables?datasource=databricks&include_configured=true",
+          "ms": 54563.3,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "workflow": "3_table_selection_fanout",
+      "calls": 6,
+      "ok": 5,
+      "p50_ms": 17744.8,
+      "p95_ms": 19098.2,
+      "max_ms": 37130.7,
+      "endpoints": [
+        {
+          "name": "list_rules",
+          "method": "GET",
+          "path": "/tables/databricks/workspace.synthetic_data.user_session_summary/rules?connection_id=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 62055.0,
+          "status": 0,
+          "ok": false,
+          "note": "timed out"
+        },
+        {
+          "name": "execution_summary",
+          "method": "GET",
+          "path": "/tables/databricks/workspace.synthetic_data.user_session_summary/execution-summary?connection_id=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 37130.7,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        },
+        {
+          "name": "get_schedule",
+          "method": "GET",
+          "path": "/tables/databricks/workspace.synthetic_data.user_session_summary/schedule?connection_id=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 6328.7,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        },
+        {
+          "name": "columns",
+          "method": "GET",
+          "path": "/tables/databricks/workspace.synthetic_data.user_session_summary/columns?connection_id=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 7756.1,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        },
+        {
+          "name": "table_trend",
+          "method": "GET",
+          "path": "/tables/databricks/workspace.synthetic_data.user_session_summary/trend?days=7&connection_id=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 17744.8,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        },
+        {
+          "name": "upstream_health",
+          "method": "GET",
+          "path": "/tables/databricks/workspace.synthetic_data.user_session_summary/upstream-health?connection_id=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 19098.2,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "workflow": "4_rule_crud_read_paths",
+      "calls": 1,
+      "ok": 1,
+      "p50_ms": 4610.5,
+      "p95_ms": 4610.5,
+      "max_ms": 4610.5,
+      "endpoints": [
+        {
+          "name": "list_rules_repeat",
+          "method": "GET",
+          "path": "/tables/databricks/workspace.synthetic_data.user_session_summary/rules?connection_id=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 4610.5,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "workflow": "5_execution_history",
+      "calls": 1,
+      "ok": 1,
+      "p50_ms": 4443.3,
+      "p95_ms": 4443.3,
+      "max_ms": 4443.3,
+      "endpoints": [
+        {
+          "name": "table_history",
+          "method": "GET",
+          "path": "/history/table/workspace.synthetic_data.user_session_summary?datasource=databricks&connection_id=c4fce040-f105-40dd-ab85-7eee34d4fe09&limit=30",
+          "ms": 4443.3,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "workflow": "6_dashboard_refresh",
+      "calls": 3,
+      "ok": 2,
+      "p50_ms": 15358.7,
+      "p95_ms": 13225.3,
+      "max_ms": 17492.1,
+      "endpoints": [
+        {
+          "name": "dashboard_kpi",
+          "method": "GET",
+          "path": "/dashboard/widgets/kpi-context?connection_ids=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 62054.3,
+          "status": 0,
+          "ok": false,
+          "note": "timed out"
+        },
+        {
+          "name": "dashboard_feed",
+          "method": "GET",
+          "path": "/dashboard/widgets/feed-failures?connection_ids=c4fce040-f105-40dd-ab85-7eee34d4fe09&limit=50",
+          "ms": 17492.1,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        },
+        {
+          "name": "governance_data",
+          "method": "GET",
+          "path": "/dashboard/governance?connection_ids=c4fce040-f105-40dd-ab85-7eee34d4fe09&view_mode=monitored&failure_hours=24",
+          "ms": 13225.3,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        }
+      ]
+    },
+    {
+      "workflow": "7_schedules_view",
+      "calls": 1,
+      "ok": 1,
+      "p50_ms": 42878.8,
+      "p95_ms": 42878.8,
+      "max_ms": 42878.8,
+      "endpoints": [
+        {
+          "name": "scheduler_jobs",
+          "method": "GET",
+          "path": "/scheduler/jobs?connection_ids=c4fce040-f105-40dd-ab85-7eee34d4fe09",
+          "ms": 42878.8,
+          "status": 200,
+          "ok": true,
+          "note": ""
+        }
+      ]
+    }
+  ]
+}

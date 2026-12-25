@@ -1,0 +1,4 @@
+# Production Python dependencies for Databricks Apps deployment.
+# Resolved from backend/requirements-databricks.txt
+
+-r ../backend/requirements-databricks.txt

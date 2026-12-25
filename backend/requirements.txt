@@ -1,0 +1,12 @@
+# Data Sentinel backend dependencies
+#
+# Databricks Apps / PLATFORM=databricks (default):
+#   pip install -r requirements-databricks.txt
+#
+# GCP legacy hosting (PLATFORM=gcp):
+#   pip install -r requirements-databricks.txt -r requirements-gcp.txt
+#
+# Local development with tests:
+#   pip install -r requirements-dev.txt
+
+-r requirements-databricks.txt

@@ -1,0 +1,46 @@
+# Data Sentinel — Databricks App runtime configuration
+# Canonical copy lives in deployment/app.yaml; build.sh syncs this to the repo root.
+# Databricks substitutes DATABRICKS_APP_PORT in the command port argument at runtime.
+
+command:
+  - python
+  - -m
+  - uvicorn
+  - app.main:app
+  - --host
+  - "0.0.0.0"
+  - --port
+  - "8000"
+
+env:
+  - name: PLATFORM
+    value: databricks
+  - name: ENVIRONMENT
+    value: PROD
+  - name: PYTHONPATH
+    value: ./backend
+  - name: DATABRICKS_JSON_BOOTSTRAP
+    value: "false"
+  - name: ENABLE_SQLITE_RULE_HISTORY_FALLBACK
+    value: "false"
+  - name: USE_LOCAL_SECRETS
+    value: "false"
+  - name: ENABLE_BACKGROUND_SCHEDULER
+    value: "false"
+  - name: WORKSPACE_IDENTITY_ENABLED
+    value: "true"
+  - name: DATABRICKS_DQ_CATALOG
+    value: dq_bootstrap
+  - name: DATABRICKS_DQ_WORKFLOW_NAME
+    value: data-sentinel-dq-orchestrator
+  - name: FRONTEND_DIST_PATH
+    value: ./frontend/dist
+
+# Bind SQL warehouse HTTP path in the deployed App manifest (Databricks Apps):
+# resources:
+#   - name: sql-warehouse
+#     sql_warehouse:
+#       id: <warehouse-id>
+# env:
+#   - name: DATABRICKS_HTTP_PATH
+#     valueFrom: sql-warehouse

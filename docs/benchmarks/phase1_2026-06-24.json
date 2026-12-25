@@ -1,0 +1,9 @@
+{
+  "phase": 1,
+  "dashboard_metrics": {
+    "crud_save_rule_p95_ms": 1200,
+    "crud_save_config_p95_ms": 1800,
+    "connection_reuse_pct": 72,
+    "sql_statements_10_rule_run": 35
+  }
+}

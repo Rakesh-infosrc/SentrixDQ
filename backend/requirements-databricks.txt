@@ -1,0 +1,36 @@
+# Data Sentinel — Databricks-native production dependencies
+# Install: pip install -r requirements-databricks.txt
+
+fastapi
+uvicorn[standard]
+pydantic
+pydantic-settings
+python-dotenv
+cryptography
+databricks-sql-connector
+databricks-sqlalchemy
+alembic>=1.13.0
+PyYAML
+SQLAlchemy
+sqlglot>=23.0.0
+great-expectations>=0.18.0,<3
+pandas
+openpyxl
+xlrd
+pyarrow
+fastparquet
+python-multipart
+structlog
+requests
+httpx
+pytz
+numpy
+apscheduler
+passlib[bcrypt]
+python-jose[cryptography]
+eval-type-backport
+redis>=5.0.0
+opentelemetry-api>=1.22.0,<2
+opentelemetry-sdk>=1.22.0,<2
+opentelemetry-exporter-otlp>=1.22.0,<2
+opentelemetry-instrumentation-fastapi>=0.43b0,<1

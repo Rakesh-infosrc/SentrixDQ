@@ -1,0 +1,19 @@
+# Ruff configuration — includes platform import guardrails (informational).
+# Enforced boundary check: scripts/check_platform_boundaries.py
+
+target-version = "py310"
+line-length = 120
+
+[lint]
+select = [
+    "E",   # pycodestyle errors
+    "F",   # pyflakes
+    "I",   # isort
+]
+
+# Document banned imports; full enforcement via check_platform_boundaries.py
+# because grandfathered paths are extensive during Phase 1.
+[lint.flake8-tidy-imports.banned-api]
+"google.cloud".msg = "Use app/platform interfaces and app/providers/gcp adapters (see app/platform/ARCHITECTURE.md)."
+"vertexai".msg = "Use AIProvider via get_platform_container().ai (see app/platform/ARCHITECTURE.md)."
+"boto3".msg = "Use provider adapters under app/providers/ (AWS in Phase 3)."

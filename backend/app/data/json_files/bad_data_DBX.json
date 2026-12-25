@@ -1,0 +1,57 @@
+{
+    "table": "workspace.dqx_test1.bad_customer_transactions_1500",
+    "expectations": [
+      {
+        "expectation_type": "expect_table_columns_to_match_ordered_list",
+        "kwargs": {
+          "column_list": [
+            "customer_id",
+            "email",
+            "age",
+            "transaction_amount",
+            "payment_method"
+          ]
+        }
+      },
+      {
+        "expectation_type": "expect_column_values_to_not_be_null",
+        "kwargs": {
+          "column": "customer_id"
+        }
+      },
+      {
+        "expectation_type": "expect_column_values_to_not_be_null",
+        "kwargs": {
+          "column": "email"
+        }
+      },
+      {
+        "expectation_type": "expect_column_values_to_be_between",
+        "kwargs": {
+          "column": "age",
+          "min_value": 0,
+          "max_value": 120
+        }
+      },
+      {
+        "expectation_type": "expect_column_values_to_be_between",
+        "kwargs": {
+          "column": "transaction_amount",
+          "min_value": 0
+        }
+      },
+      {
+        "expectation_type": "expect_column_values_to_be_in_set",
+        "kwargs": {
+          "column": "payment_method",
+          "value_set": [
+            "credit_card",
+            "debit_card",
+            "upi",
+            "net_banking",
+            "cash"
+          ]
+        }
+      }
+    ]
+  }

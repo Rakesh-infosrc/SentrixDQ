@@ -1,0 +1,68 @@
+# Databricks Asset Bundle — Data Sentinel App
+# Deploy from repository root:
+#   databricks bundle validate -f deployment/databricks.yml
+#   databricks bundle deploy -f deployment/databricks.yml -t dev
+
+bundle:
+  name: data-sentinel
+
+variables:
+  app_name:
+    description: Databricks App name
+    default: data-sentinel
+
+targets:
+  dev:
+    mode: development
+    default: true
+    workspace:
+      profile: DEFAULT
+
+  prod:
+    mode: production
+    workspace:
+      profile: DEFAULT
+
+resources:
+  apps:
+    data_sentinel:
+      name: ${var.app_name}
+      description: Data Sentinel — Data Quality observability for Unity Catalog
+      source_code_path: ..
+
+  jobs:
+    dq_orchestrator:
+      name: data-sentinel-dq-orchestrator
+      description: Poll due DQ schedules and process scheduler.queue via App API
+      schedule:
+        quartz_cron_expression: "0 * * * * ?"
+        timezone_id: UTC
+        pause_status: UNPAUSED
+      tasks:
+        - task_key: workflow_tick
+          spark_python_task:
+            python_file: ../deployment/workflows/dq_orchestrator.py
+          job_cluster_key: orchestrator_cluster
+      job_clusters:
+        - job_cluster_key: orchestrator_cluster
+          new_cluster:
+            spark_version: "15.4.x-scala2.12"
+            node_type_id: Standard_DS3_v2
+            num_workers: 0
+            spark_conf:
+              spark.databricks.cluster.profile: singleNode
+              spark.master: local[*]
+            custom_tags:
+              ResourceClass: SingleNode
+
+sync:
+  include:
+    - ../backend/**
+    - ../frontend/dist/**
+    - ../app.yaml
+    - ../requirements.txt
+  exclude:
+    - ../**/.env
+    - ../**/node_modules/**
+    - ../**/__pycache__/**
+    - ../**/.git/**

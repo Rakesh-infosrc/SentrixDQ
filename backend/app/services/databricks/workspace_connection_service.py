@@ -1,0 +1,112 @@
+"""Auto-provision the implicit workspace-native Databricks connection."""
+
+from __future__ import annotations
+
+import logging
+from datetime import datetime, timezone
+from typing import Any
+
+from app.core.databricks_config import get_databricks_settings
+from app.providers.databricks.control_plane_store import bootstrap_get_connection, registry_put_connection
+from app.providers.databricks.legacy.connections_store import _parse_doc
+from app.providers.databricks.provisioner import catalog_name_for_connection
+from app.services.databricks.workspace_identity import (
+    WORKSPACE_CONNECTION_ID,
+    default_control_catalog,
+    is_workspace_identity_active,
+    list_unity_catalogs,
+    workspace_host,
+)
+
+logger = logging.getLogger(__name__)
+
+
+def _now() -> str:
+    return datetime.now(timezone.utc).isoformat()
+
+
+def _resolve_catalog_name() -> str:
+    settings = get_databricks_settings()
+    configured = (settings.default_catalog or "").strip()
+    if configured:
+        return configured
+    detected = default_control_catalog()
+    if detected:
+        return detected
+    return catalog_name_for_connection(WORKSPACE_CONNECTION_ID)
+
+
+def ensure_workspace_connection(*, datasource: str = "databricks") -> dict[str, Any] | None:
+    """Ensure the implicit workspace connection exists when native identity is active."""
+    if not is_workspace_identity_active() or datasource != "databricks":
+        return None
+
+    existing = bootstrap_get_connection(WORKSPACE_CONNECTION_ID)
+    host = workspace_host()
+    catalog_name = _resolve_catalog_name()
+
+    if existing:
+        updated = dict(existing)
+        changed = False
+        if updated.get("test_status") != "connected":
+            updated["test_status"] = "connected"
+            changed = True
+        if not updated.get("is_active", True):
+            updated["is_active"] = True
+            changed = True
+        if catalog_name and updated.get("catalog_name") != catalog_name:
+            updated["catalog_name"] = catalog_name
+            changed = True
+        if host and not updated.get("host"):
+            updated["host"] = host
+            changed = True
+        if changed:
+            updated["updated_at"] = _now()
+            updated["last_tested_at"] = _now()
+            registry_put_connection(updated)
+        return _parse_doc(updated, include_scope=False)
+
+    now = _now()
+    doc: dict[str, Any] = {
+        "id": WORKSPACE_CONNECTION_ID,
+        "datasource": datasource,
+        "connection_name": "Databricks Workspace",
+        "environment": "PROD",
+        "region": None,
+        "description": "Auto-bound workspace connection (Databricks App identity).",
+        "owner_team": "platform",
+        "created_at": now,
+        "updated_at": now,
+        "last_tested_at": now,
+        "test_status": "connected",
+        "test_error": None,
+        "test_latency_ms": None,
+        "is_active": True,
+        "inventory_table_count": 0,
+        "catalog_table_count": 0,
+        "catalog_last_discovered_at": None,
+        "catalog_scan_status": "idle",
+        "created_by": "workspace-identity",
+        "storage_mode": "external",
+        "s3_root": None,
+        "catalog_name": catalog_name,
+        "host": host,
+        "auth_mode": "workspace_identity",
+    }
+    registry_put_connection(doc)
+    logger.info("[workspace-identity] created workspace-native connection catalog=%s", catalog_name)
+    return _parse_doc(doc, include_scope=False)
+
+
+def workspace_context_payload() -> dict[str, Any]:
+    catalogs = list_unity_catalogs()
+    conn = ensure_workspace_connection()
+    return {
+        "native": is_workspace_identity_active(),
+        "connection_id": WORKSPACE_CONNECTION_ID,
+        "workspace_host": workspace_host(),
+        "warehouse_http_path": (get_databricks_settings().http_path or None),
+        "unity_catalogs": catalogs,
+        "default_catalog": conn.get("catalog_name") if conn else None,
+        "connection": conn,
+    }

@@ -1,0 +1,83 @@
+# Dependencies
+node_modules/
+frontend/node_modules/
+.venv/
+venv/
+backend/.venv/
+backend/venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Environment & secrets (never commit real values)
+.env
+.env.*
+!.env.example
+!**/.env.example
+!scripts/bootstrap/aws/config/bootstrap.env.example
+backend/.env
+backend/.env.*
+!backend/.env.example
+frontend/.env
+!frontend/.env.example
+scripts/bootstrap/aws/config/bootstrap.env
+deployment/env.production.local
+
+# Local credential / connection stores (dev bootstrap only)
+**/local_secrets.json
+backend/local_data/
+backend/data/*.enc
+backend/data/local_secrets.json
+backend/app/data/local_secrets.json
+backend/data/databricks_connections.json
+backend/data/databricks_table_configs.json
+backend/data/databricks_credentials.json
+backend/data/databricks_credentials.json.enc
+backend/app/data/connections.json
+backend/app/data/schedules.json
+
+# Runtime binaries / audit logs
+backend/audit_*.txt
+backend/cloud-sql-proxy.exe
+
+# Operator-supplied validation credentials (never commit)
+**/creds.json
+**/credentials.json
+**/live_credentials.json
+!**/*.example.json
+
+# Keys & certificates
+*.pem
+*.key
+*.p12
+*.pfx
+id_rsa
+id_rsa.*
+*.keystore
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+
+# Build output
+frontend/dist/
+dist/
+build/
+deployment/staging/
+
+# IDE & OS
+.idea/
+.vscode/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Logs & runtime artifacts
+*.log
+backend/logs/
+docs/databricks_live_validation_report.json
+docs/**/databricks_live_validation_report.json
+
+# LocalStack
+.localstack/

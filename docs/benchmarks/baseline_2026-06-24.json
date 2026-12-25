@@ -1,0 +1,20 @@
+{
+  "phase": 0,
+  "captured_at": "2026-06-24T00:00:00+00:00",
+  "source": "docs/production_validation_post_bulk.json",
+  "note": "Baseline derived from pre-optimization bulk persist validation run",
+  "dashboard_metrics": {
+    "api_response_10_rules_p95_ms": 95279,
+    "rule_execution_10_rules_avg_ms": 88038,
+    "persistence_background_avg_ms": 0,
+    "persistence_pct_of_total": 0,
+    "config_load_cold_ms": "4684 / warm TBD",
+    "sql_statements_10_rule_run": 39,
+    "warehouse_connections_10_rule_run": 39,
+    "connection_reuse_pct": 0,
+    "spark_sessions_per_run": 1,
+    "throughput_p20_runs_per_min": 4.7,
+    "delta_conflicts_p20": 0,
+    "memory_rss_mb": 505
+  }
+}

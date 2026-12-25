@@ -1,0 +1,47 @@
+{
+  "indexes": [
+    {
+      "collectionGroup": "dqobs_DEV_rule_results",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "datasource", "order": "ASCENDING" },
+        { "fieldPath": "env", "order": "ASCENDING" },
+        { "fieldPath": "table_name", "order": "ASCENDING" },
+        { "fieldPath": "execution_ts", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "dqobs_DEV_rule_results",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "env", "order": "ASCENDING" },
+        { "fieldPath": "datasource", "order": "ASCENDING" },
+        { "fieldPath": "table_name", "order": "ASCENDING" },
+        { "fieldPath": "rule_id", "order": "ASCENDING" },
+        { "fieldPath": "execution_ts", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "dqobs_PROD_rule_results",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "datasource", "order": "ASCENDING" },
+        { "fieldPath": "env", "order": "ASCENDING" },
+        { "fieldPath": "table_name", "order": "ASCENDING" },
+        { "fieldPath": "execution_ts", "order": "DESCENDING" }
+      ]
+    },
+    {
+      "collectionGroup": "dqobs_PROD_rule_results",
+      "queryScope": "COLLECTION",
+      "fields": [
+        { "fieldPath": "env", "order": "ASCENDING" },
+        { "fieldPath": "datasource", "order": "ASCENDING" },
+        { "fieldPath": "table_name", "order": "ASCENDING" },
+        { "fieldPath": "rule_id", "order": "ASCENDING" },
+        { "fieldPath": "execution_ts", "order": "DESCENDING" }
+      ]
+    }
+  ],
+  "fieldOverrides": []
+}

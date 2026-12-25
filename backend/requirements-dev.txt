@@ -1,0 +1,5 @@
+# Dev / CI test dependencies (optional - not required for production deploy)
+-r requirements.txt
+pytest>=7.0.0
+testcontainers[postgres]>=4.0.0
+ruff

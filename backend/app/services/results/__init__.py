@@ -1,0 +1,1 @@
+# Rule execution results persistence

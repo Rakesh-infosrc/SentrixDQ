@@ -1,0 +1,9 @@
+{
+  "phase": 3,
+  "dashboard_metrics": {
+    "api_response_10_rules_p95_ms": 88000,
+    "persistence_background_avg_ms": 12000,
+    "persistence_pct_of_total": 12,
+    "rule_execution_10_rules_avg_ms": 87000
+  }
+}

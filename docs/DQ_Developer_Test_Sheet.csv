@@ -1,0 +1,21 @@
+,,
+Estimated Monthly Infrastructure Cost,,
+GCP Service,Estimated Monthly Cost (USD),
+Cloud SQL (PostgreSQL),$95 – $110,
+Cloud Run,$15 – $25,
+Firestore,$8 – $12,
+Secret Manager,$3 – $5,
+BigQuery,$0 – $10,
+Pub/Sub,$0 – $5,
+Cloud Scheduler,$0 – $2,
+Cloud Storage (GCS),$0 – $5,
+Vertex AI (Gemini),$0 – $25 (based on AI Copilot usage),
+Estimated Total Monthly Cost,$120 – $170,
+,,
+,,
+Estimated Monthly Platform Cost,,
+,,
+Deployment,Estimated Cost (USD),Estimated Cost (INR)
+Development / Testing,$80 – $120,"?6,500 – ?10,000"
+Standard Staging,$120 – $170,"?10,000 – ?14,500"
+Production,$180 – $300+,"?15,000 – ?25,000+"

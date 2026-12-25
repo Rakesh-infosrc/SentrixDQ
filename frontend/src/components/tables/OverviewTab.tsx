@@ -1,0 +1,356 @@
+import * as React from "react";
+import { useMutation } from "@tanstack/react-query";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Separator } from "@/components/ui/separator";
+import {
+    Table as TableIcon, Layout, Shield,
+    Activity, Info, Loader2, Sparkles, Search
+} from "lucide-react";
+import { TableTrendResp } from "@/pages/TablesRules";
+import { profileLiveTable } from "@/features/suggest-rules/api-suggest-rules";
+import { toast } from "@/hooks/use-toast";
+import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
+
+interface ColumnDetail {
+    name: string;
+    type?: string;
+    is_partition?: boolean;
+    is_cluster?: boolean;
+}
+
+interface OverviewTabProps {
+    datasource: string;
+    tableName: string;
+    connectionId?: string | null;
+    columnsCount: number;
+    columnDetails?: ColumnDetail[];
+    rulesCount: number;
+    trendData?: TableTrendResp;
+    onBarClick?: (status: string) => void;
+}
+
+export function OverviewTab({
+    datasource,
+    tableName,
+    connectionId,
+    columnsCount,
+    columnDetails = [],
+    rulesCount,
+    trendData,
+    onBarClick
+}: OverviewTabProps) {
+    const safeTableName = tableName || "";
+    const formattedTable = safeTableName.split('.').pop() || safeTableName;
+    const [colSearch, setColSearch] = React.useState("");
+    const [profileStats, setProfileStats] = React.useState<{
+        row_count?: number;
+        columns?: Record<string, {
+            dtype?: string;
+            null_pct?: number;
+            distinct_count?: number;
+            numeric_min?: number | null;
+            numeric_max?: number | null;
+            is_numeric?: boolean;
+        }>;
+    } | null>(null);
+
+    React.useEffect(() => {
+        setProfileStats(null);
+        setColSearch("");
+    }, [datasource, tableName, connectionId]);
+
+    const profileMut = useMutation({
+        mutationFn: () =>
+            profileLiveTable({
+                tableName,
+                datasource,
+                connectionId: connectionId ?? undefined,
+                sampleLimit: 5000,
+            }),
+        onSuccess: (resp) => {
+            setProfileStats((resp.profiling_summary as typeof profileStats) ?? null);
+            toast({ title: "Live column profile loaded" });
+        },
+        onError: (e: unknown) =>
+            toast({ title: "Live profile failed", description: String(e), variant: "destructive" }),
+    });
+
+    const mergedColumns = React.useMemo(() => {
+        const statsCols = profileStats?.columns ?? {};
+        const names = new Set<string>([
+            ...columnDetails.map((c) => c.name),
+            ...Object.keys(statsCols),
+        ]);
+        const detailsMap = new Map(columnDetails.map((c) => [c.name, c]));
+        return Array.from(names)
+            .filter((n) => !colSearch.trim() || n.toLowerCase().includes(colSearch.toLowerCase()))
+            .map((name) => {
+                const det = detailsMap.get(name);
+                const st = statsCols[name];
+                return {
+                    name,
+                    type: det?.type || st?.dtype || "unknown",
+                    isPartition: !!det?.is_partition,
+                    isCluster: !!det?.is_cluster,
+                    nullPct: st?.null_pct,
+                    distinctCount: st?.distinct_count,
+                    minVal: st?.numeric_min,
+                    maxVal: st?.numeric_max,
+                };
+            });
+    }, [columnDetails, profileStats, colSearch]);
+
+    const chartData = React.useMemo(() => {
+        if (!trendData?.stats_trend) return [];
+        return trendData.stats_trend.map(d => ({
+            ...d,
+            formattedDate: d.date.split('-').slice(1).join('/')
+        }));
+    }, [trendData]);
+
+    return (
+        <div className="p-4 space-y-6 animate-in fade-in duration-500">
+            {/* Top row: Status Cards */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardTitle className="text-xs font-medium text-muted-foreground uppercase flex items-center gap-2">
+                            <Layout className="h-3.5 w-3.5 text-blue-500" />
+                            Table Schema
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="flex items-center justify-between">
+                            <div className="space-y-1">
+                                <div className="text-2xl font-bold">{columnsCount}</div>
+                                <div className="text-[10px] text-muted-foreground uppercase font-semibold">Total Columns</div>
+                            </div>
+                            <div className="h-10 w-10 rounded-full bg-blue-50 flex items-center justify-center">
+                                <TableIcon className="h-5 w-5 text-blue-500" />
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+
+                <Card>
+                    <CardHeader className="pb-2">
+                        <CardTitle className="text-xs font-medium text-muted-foreground uppercase flex items-center gap-2">
+                            <Activity className="h-3.5 w-3.5 text-purple-500" />
+                            Monitoring
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent>
+                        <div className="flex items-center justify-between">
+                            <div className="space-y-1">
+                                <div className="text-2xl font-bold">{rulesCount}</div>
+                                <div className="text-[10px] text-muted-foreground uppercase font-semibold">Active Rules</div>
+                            </div>
+                            <div className="h-10 w-10 rounded-full bg-purple-50 flex items-center justify-center">
+                                <Shield className="h-5 w-5 text-purple-500" />
+                            </div>
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
+
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                {/* Trend Chart */}
+                <Card className="shadow-sm">
+                    <CardHeader className="pb-0 flex flex-row items-center justify-between">
+                        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                            <Activity className="h-4 w-4 text-primary" />
+                            Rule Execution Trend (7 Days)
+                        </CardTitle>
+                        <div className="text-[10px] text-muted-foreground uppercase font-bold bg-muted px-2 py-0.5 rounded">
+                            Click bars to filter history
+                        </div>
+                    </CardHeader>
+                    <CardContent className="h-[250px] pt-4">
+                        {chartData.length > 0 ? (
+                            <ResponsiveContainer width="100%" height="100%">
+                                <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                                    <XAxis
+                                        dataKey="formattedDate"
+                                        tick={{ fontSize: 10 }}
+                                        axisLine={false}
+                                        tickLine={false}
+                                    />
+                                    <YAxis
+                                        tick={{ fontSize: 10 }}
+                                        axisLine={false}
+                                        tickLine={false}
+                                    />
+                                    <Tooltip
+                                        cursor={{ fill: 'hsl(var(--muted)/0.2)' }}
+                                        contentStyle={{ borderRadius: '8px', border: '1px solid hsl(var(--border))', fontSize: '11px' }}
+                                    />
+                                    <Legend iconType="circle" wrapperStyle={{ fontSize: '10px', paddingTop: '10px' }} />
+                                    <Bar 
+                                        dataKey="pass_count" 
+                                        name="Passed" 
+                                        stackId="a" 
+                                        fill="#10b981" 
+                                        radius={[0, 0, 0, 0]} 
+                                        onClick={() => onBarClick?.('success')}
+                                        cursor="pointer"
+                                    />
+                                    <Bar 
+                                        dataKey="fail_count" 
+                                        name="Failed" 
+                                        stackId="a" 
+                                        fill="#ef4444" 
+                                        radius={[0, 0, 0, 0]} 
+                                        onClick={() => onBarClick?.('failed')}
+                                        cursor="pointer"
+                                    />
+                                    <Bar 
+                                        dataKey="skip_count" 
+                                        name="Skipped" 
+                                        stackId="a" 
+                                        fill="#94a3b8" 
+                                        radius={[0, 0, 0, 0]} 
+                                        onClick={() => onBarClick?.('skipped')}
+                                        cursor="pointer"
+                                    />
+                                </BarChart>
+                            </ResponsiveContainer>
+                        ) : (
+                            <div className="h-full flex flex-col items-center justify-center text-muted-foreground border-2 border-dashed rounded-lg">
+                                <div className="bg-muted p-2 rounded-full mb-2">
+                                    <Activity className="h-5 w-5" />
+                                </div>
+                                <p className="text-xs">Insufficient history for trend analysis</p>
+                            </div>
+                        )}
+                    </CardContent>
+                </Card>
+
+                {/* Info Card */}
+                <Card className="shadow-sm">
+                    <CardHeader className="pb-2">
+                        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                            <Info className="h-4 w-4 text-blue-500" />
+                            Entity Information
+                        </CardTitle>
+                    </CardHeader>
+                    <CardContent className="space-y-4">
+                        <div className="grid grid-cols-2 gap-4">
+                            <InfoItem label="Table Name" value={formattedTable} />
+                            <InfoItem label="Full Path" value={safeTableName} />
+                            <InfoItem label="Warehouse" value={datasource || ""} />
+                            <InfoItem label="Environment" value="Production" />
+                        </div>
+                        <Separator />
+                        <div className="space-y-2">
+                            <div className="text-[10px] text-muted-foreground uppercase font-bold">Metadata</div>
+                            <p className="text-xs text-muted-foreground leading-relaxed">
+                                This table is currently being monitored for data quality issues.
+                                Any anomalies detected will be alerted via the configured channels.
+                            </p>
+                        </div>
+                    </CardContent>
+                </Card>
+            </div>
+
+            {/* Live Column Schema & Profile Explorer */}
+            <Card className="shadow-sm">
+                <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2 flex-wrap">
+                    <div>
+                        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                            <TableIcon className="h-4 w-4 text-indigo-600" />
+                            Column Schema &amp; Live Profile Explorer
+                            {typeof profileStats?.row_count === "number" && (
+                                <Badge variant="secondary" className="text-[10px]">
+                                    {profileStats.row_count.toLocaleString()} rows
+                                </Badge>
+                            )}
+                        </CardTitle>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                            Inspect physical column types or run a bounded SQL sample to compute null rates, distinct counts, and numeric bounds.
+                        </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <div className="relative">
+                            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-2.5" />
+                            <Input
+                                value={colSearch}
+                                onChange={(e) => setColSearch(e.target.value)}
+                                placeholder="Filter columns..."
+                                className="h-8 pl-8 w-44 text-xs"
+                            />
+                        </div>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs"
+                            onClick={() => profileMut.mutate()}
+                            disabled={!tableName || profileMut.isPending}
+                        >
+                            {profileMut.isPending ? (
+                                <Loader2 className="mr-1.5 h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                                <Sparkles className="mr-1.5 h-3.5 w-3.5 text-indigo-600" />
+                            )}
+                            Profile Live Stats
+                        </Button>
+                    </div>
+                </CardHeader>
+                <CardContent className="p-0">
+                    {mergedColumns.length === 0 ? (
+                        <div className="p-6 text-center text-xs text-muted-foreground">
+                            No column metadata loaded yet.
+                        </div>
+                    ) : (
+                        <div className="overflow-x-auto max-h-72 border-t">
+                            <table className="w-full text-xs text-left">
+                                <thead className="bg-muted/40 sticky top-0 border-b text-[10px] uppercase text-muted-foreground">
+                                    <tr>
+                                        <th className="px-4 py-2">Column</th>
+                                        <th className="px-4 py-2">Data Type</th>
+                                        <th className="px-4 py-2">Null %</th>
+                                        <th className="px-4 py-2">Distinct (Sample)</th>
+                                        <th className="px-4 py-2">Min – Max</th>
+                                    </tr>
+                                </thead>
+                                <tbody className="divide-y">
+                                    {mergedColumns.map((c) => (
+                                        <tr key={c.name} className="hover:bg-muted/20">
+                                            <td className="px-4 py-2 font-medium flex items-center gap-1.5">
+                                                <span>{c.name}</span>
+                                                {c.isPartition && <Badge variant="outline" className="text-[9px]">PART</Badge>}
+                                                {c.isCluster && <Badge variant="outline" className="text-[9px]">Z-ORD</Badge>}
+                                            </td>
+                                            <td className="px-4 py-2 font-mono text-[11px] text-muted-foreground">{c.type}</td>
+                                            <td className="px-4 py-2 tabular-nums">
+                                                {c.nullPct != null ? `${(c.nullPct * 100).toFixed(1)}%` : "—"}
+                                            </td>
+                                            <td className="px-4 py-2 tabular-nums">
+                                                {c.distinctCount != null ? c.distinctCount.toLocaleString() : "—"}
+                                            </td>
+                                            <td className="px-4 py-2 tabular-nums text-muted-foreground">
+                                                {c.minVal != null && c.maxVal != null ? `${c.minVal} – ${c.maxVal}` : "—"}
+                                            </td>
+                                        </tr>
+                                    ))}
+                                </tbody>
+                            </table>
+                        </div>
+                    )}
+                </CardContent>
+            </Card>
+        </div>
+    );
+}
+
+function InfoItem({ label, value }: { label: string; value: string }) {
+    return (
+        <div className="space-y-1">
+            <div className="text-[10px] text-muted-foreground uppercase font-bold">{label}</div>
+            <div className="text-xs font-medium truncate" title={value}>{value}</div>
+        </div>
+    );
+}
