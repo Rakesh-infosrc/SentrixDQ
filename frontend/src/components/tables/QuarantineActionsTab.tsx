@@ -183,15 +183,15 @@ export function QuarantineActionsTab({
                 className="mt-1 h-9"
               />
             </div>
-            <Button onClick={() => quarantineMut.mutate()} disabled={quarantineMut.isPending} className="h-9">
-              {quarantineMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4" />}
+            <Button onClick={() => quarantineMut.mutate()} disabled={quarantineMut.isPending} className="h-9 rounded-full bg-slate-900 text-white hover:bg-slate-800 px-4">
+              {quarantineMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Play className="mr-2 h-4 w-4 text-sky-300" />}
               Run Quarantine Split
             </Button>
-            <Button variant="outline" onClick={() => exportSparkMut.mutate()} disabled={exportSparkMut.isPending} className="h-9">
+            <Button variant="outline" onClick={() => exportSparkMut.mutate()} disabled={exportSparkMut.isPending} className="h-9 rounded-full px-4">
               <Code2 className="mr-2 h-4 w-4" />
               Export EMR PySpark
             </Button>
-            <Button variant="secondary" onClick={() => gateMut.mutate()} disabled={gateMut.isPending} className="h-9">
+            <Button variant="secondary" onClick={() => gateMut.mutate()} disabled={gateMut.isPending} className="h-9 rounded-full px-4">
               {gateMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <CheckCircle2 className="mr-2 h-4 w-4" />}
               Run Step Functions Gate
             </Button>

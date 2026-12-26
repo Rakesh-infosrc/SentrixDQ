@@ -15,13 +15,13 @@ export default function AppLayout() {
 
   return (
     <SidebarProvider defaultOpen={true}>
-      <div className="flex h-svh w-full bg-slate-50/30">
+      <div className="flex h-svh w-full bg-[#EFF3F7]">
         <AppSidebar />
 
-        <SidebarInset className="flex flex-col min-w-0 flex-1 overflow-hidden">
+        <SidebarInset className="flex flex-col min-w-0 flex-1 overflow-hidden bg-[#EFF3F7]">
           <AppHeader />
 
-          <div className="flex-1 min-h-0 overflow-y-auto px-3 py-2 md:px-6 lg:px-8 bg-[#f8fafc]/40 relative">
+          <div className="flex-1 min-h-0 overflow-y-auto px-3 py-3 md:px-6 lg:px-8 bg-[#EFF3F7] relative">
             <div className="max-w-[1600px] mx-auto h-full min-h-0">
               <div key={outletKey} className="h-full min-h-0">
                 <Outlet />

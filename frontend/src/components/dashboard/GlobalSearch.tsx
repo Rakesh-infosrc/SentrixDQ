@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api";
 import { useNavigate } from "react-router-dom";
+import { SmartSearchMicroIcon } from "@/components/icons/CustomIcons";
 import { DEMO_APP_ROUTES } from "@/lib/demo-config";
 
 const ALLOWED_SEARCH_PREFIXES = [...DEMO_APP_ROUTES];
@@ -78,12 +79,12 @@ export function GlobalSearch() {
     };
 
     return (
-        <div className="relative w-full max-w-[400px]" ref={containerRef}>
+        <div className="relative w-full max-w-[420px]" ref={containerRef}>
             <div className="relative">
-                <Search className="absolute left-2.5 top-1/2 h-3.5 w-3.5 -translate-y-1/2 text-muted-foreground opacity-50" />
+                <SmartSearchMicroIcon className="absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-sky-600" active={isOpen || query.length > 0} />
                 <Input
                     placeholder="Search tables..."
-                    className="h-8 pl-8 pr-12 text-[11px] bg-muted/40 border-none shadow-none focus-visible:ring-1 focus-visible:ring-indigo-500/50"
+                    className="h-9 rounded-full pl-9 pr-14 text-xs bg-slate-100/80 border border-slate-200/70 shadow-none focus-visible:ring-2 focus-visible:ring-sky-400/50 focus-visible:bg-white transition-all"
                     value={query}
                     onChange={(e) => {
                         setQuery(e.target.value);

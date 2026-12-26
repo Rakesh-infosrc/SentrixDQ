@@ -13,6 +13,7 @@ import { TableTrendResp } from "@/pages/TablesRules";
 import { profileLiveTable } from "@/features/suggest-rules/api-suggest-rules";
 import { toast } from "@/hooks/use-toast";
 import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
+import { AnalyticsCylinderIcon, AnalyticsGraphCardIcon } from "@/components/icons/CustomIcons";
 
 interface ColumnDetail {
     name: string;
@@ -115,41 +116,41 @@ export function OverviewTab({
         <div className="p-4 space-y-6 animate-in fade-in duration-500">
             {/* Top row: Status Cards */}
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                <Card>
+                <Card className="bento-card bento-aura-cyan border-sky-200/60">
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-xs font-medium text-muted-foreground uppercase flex items-center gap-2">
-                            <Layout className="h-3.5 w-3.5 text-blue-500" />
+                        <CardTitle className="text-xs font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-2">
+                            <Layout className="h-3.5 w-3.5 text-sky-600" />
                             Table Schema
                         </CardTitle>
                     </CardHeader>
                     <CardContent>
                         <div className="flex items-center justify-between">
                             <div className="space-y-1">
-                                <div className="text-2xl font-bold">{columnsCount}</div>
-                                <div className="text-[10px] text-muted-foreground uppercase font-semibold">Total Columns</div>
+                                <div className="text-3xl font-extrabold tracking-tight text-slate-900">{columnsCount}</div>
+                                <div className="text-[11px] text-slate-600 font-semibold">Total Columns</div>
                             </div>
-                            <div className="h-10 w-10 rounded-full bg-blue-50 flex items-center justify-center">
-                                <TableIcon className="h-5 w-5 text-blue-500" />
+                            <div className="h-11 w-11 rounded-full bg-white/90 shadow-sm flex items-center justify-center">
+                                <AnalyticsCylinderIcon className="h-7 w-7" />
                             </div>
                         </div>
                     </CardContent>
                 </Card>
 
-                <Card>
+                <Card className="bento-card bento-aura-mint border-teal-200/60">
                     <CardHeader className="pb-2">
-                        <CardTitle className="text-xs font-medium text-muted-foreground uppercase flex items-center gap-2">
-                            <Activity className="h-3.5 w-3.5 text-purple-500" />
+                        <CardTitle className="text-xs font-semibold text-slate-600 uppercase tracking-wider flex items-center gap-2">
+                            <Activity className="h-3.5 w-3.5 text-teal-600" />
                             Monitoring
                         </CardTitle>
                     </CardHeader>
                     <CardContent>
                         <div className="flex items-center justify-between">
                             <div className="space-y-1">
-                                <div className="text-2xl font-bold">{rulesCount}</div>
-                                <div className="text-[10px] text-muted-foreground uppercase font-semibold">Active Rules</div>
+                                <div className="text-3xl font-extrabold tracking-tight text-slate-900">{rulesCount}</div>
+                                <div className="text-[11px] text-slate-600 font-semibold">Active Rules</div>
                             </div>
-                            <div className="h-10 w-10 rounded-full bg-purple-50 flex items-center justify-center">
-                                <Shield className="h-5 w-5 text-purple-500" />
+                            <div className="h-11 w-11 rounded-full bg-white/90 shadow-sm flex items-center justify-center">
+                                <AnalyticsGraphCardIcon className="h-7 w-7" />
                             </div>
                         </div>
                     </CardContent>

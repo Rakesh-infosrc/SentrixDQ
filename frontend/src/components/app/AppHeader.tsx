@@ -24,6 +24,7 @@ import { GlobalSearch } from "@/components/dashboard/GlobalSearch";
 import { DATABRICKS_ONLY_DEMO } from "@/lib/demo-config";
 import { CatalogScopePicker } from "@/components/app/CatalogScopePicker";
 import { SidebarTrigger } from "@/components/ui/sidebar";
+import { BellMicroIcon, RefreshMicroIcon } from "@/components/icons/CustomIcons";
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api";
 
@@ -112,13 +113,13 @@ export function AppHeader({ className }: { className?: string }) {
 
   return (
     <header className={cn(
-        "h-14 flex items-center justify-between px-4 border-b border-slate-200/60 bg-white/80 backdrop-blur-md sticky top-0 z-30 transition-all",
+        "h-14 flex items-center justify-between px-5 border-b border-slate-200/60 bg-white/80 backdrop-blur-xl sticky top-0 z-30 transition-all",
         className
     )}>
-      <div className="flex items-center gap-4">
-        <SidebarTrigger className="h-8 w-8 text-slate-500 hover:bg-slate-100 rounded-lg" />
+      <div className="flex items-center gap-3">
+        <SidebarTrigger className="h-8 w-8 text-slate-600 hover:bg-slate-100 rounded-full" />
         <div className="h-4 w-[1px] bg-slate-200 hidden md:block" />
-        <h1 className="text-sm font-bold text-slate-700 hidden md:block">{getPageTitle()}</h1>
+        <h1 className="text-sm font-bold tracking-tight text-slate-900 hidden md:block">{getPageTitle()}</h1>
       </div>
 
       <div className="flex-1 max-w-md mx-4 hidden lg:block">
@@ -138,23 +139,23 @@ export function AppHeader({ className }: { className?: string }) {
                 variant="outline" 
                 size="sm" 
                 className={cn(
-                    "h-8 gap-2 rounded-lg border-slate-200/60 hover:bg-slate-50 font-medium transition-all",
-                    activeCount > 0 ? "bg-indigo-50 border-indigo-100 text-indigo-700 hover:bg-indigo-100" : ""
+                    "h-8 gap-2 rounded-full border-slate-200/80 hover:bg-slate-50 font-medium transition-all px-3.5",
+                    activeCount > 0 ? "bg-sky-50 border-sky-200 text-slate-900 hover:bg-sky-100/80" : ""
                 )}
             >
-              <Database className="h-3.5 w-3.5" />
+              <Database className="h-3.5 w-3.5 text-sky-600" />
               <span className="text-[11px] font-bold">
                 {activeCount === 0 ? "Select Scope" : `${activeCount} Active`}
               </span>
               <ChevronDown className="h-3 w-3 opacity-50" />
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-72 p-0 rounded-xl shadow-2xl border-border/40" align="end">
+          <PopoverContent className="w-72 p-0 rounded-2xl shadow-2xl border-slate-200/70" align="end">
             <div className="p-3 border-b bg-slate-50/50">
               <div className="flex items-center justify-between mb-2">
                 <span className="text-[10px] font-black uppercase tracking-widest text-slate-500">Active Scope</span>
                 <Button variant="ghost" size="icon" className="h-5 w-5" onClick={refreshConnections} disabled={isLoading}>
-                  <RefreshCcw className={cn("h-3 w-3", isLoading && "animate-spin")} />
+                  <RefreshMicroIcon className="h-3.5 w-3.5" spinning={isLoading} />
                 </Button>
               </div>
               <Input
@@ -207,19 +208,19 @@ export function AppHeader({ className }: { className?: string }) {
 
         <Popover>
           <PopoverTrigger asChild>
-            <Button variant="ghost" size="icon" className="h-8 w-8 text-slate-500 hover:text-slate-700 rounded-lg relative" title="Alerts & Quality Gate Events">
-              <Bell className="h-4 w-4" />
+            <Button variant="ghost" size="icon" className="h-9 w-9 text-slate-600 hover:text-slate-900 hover:bg-slate-100 rounded-full relative" title="Alerts & Quality Gate Events">
+              <BellMicroIcon className="h-4.5 w-4.5" active={alertBadgeCount > 0} />
               {alertBadgeCount > 0 && (
-                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-red-600 text-[9px] font-bold text-white flex items-center justify-center">
+                <span className="absolute -top-0.5 -right-0.5 min-w-[16px] h-4 px-1 rounded-full bg-rose-500 text-[9px] font-bold text-white flex items-center justify-center">
                   {alertBadgeCount}
                 </span>
               )}
             </Button>
           </PopoverTrigger>
-          <PopoverContent className="w-80 p-0 rounded-xl shadow-2xl border-border/40" align="end">
+          <PopoverContent className="w-80 p-0 rounded-2xl shadow-2xl border-slate-200/70" align="end">
             <div className="p-3 border-b bg-slate-50/70 flex items-center justify-between">
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-600">Recent Alerts &amp; Gates</span>
-              <Link to="/alerts" className="text-[11px] font-semibold text-indigo-600 hover:underline">
+              <Link to="/alerts" className="text-[11px] font-semibold text-sky-600 hover:underline">
                 Manage All
               </Link>
             </div>

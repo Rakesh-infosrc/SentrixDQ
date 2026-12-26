@@ -9,6 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { Switch } from "@/components/ui/switch";
 import { toast } from "@/hooks/use-toast";
 import { apiDelete, apiGet, apiPostJson } from "@/lib/api";
+import { cn } from "@/lib/utils";
+import { BellMicroIcon, RefreshMicroIcon, AnalyticsChartCardIcon } from "@/components/icons/CustomIcons";
 import { Bell, CheckCircle2, Plus, RefreshCw, ShieldAlert, Trash2, XCircle, Zap } from "lucide-react";
 
 type ActionItem = {
@@ -92,44 +94,59 @@ export default function AlertsCenter() {
     <main className="container max-w-6xl py-6 space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2">
-            <Bell className="h-6 w-6 text-indigo-600" />
-            Alerts &amp; Quality Gates
+          <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2.5">
+            <AnalyticsChartCardIcon className="h-8 w-8" />
+            <span>Alerts &amp; Quality Gates</span>
+            <BellMicroIcon className="h-5 w-5 text-sky-600" active={firedCount > 0} />
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Configure organization-wide notification channels, suppression policies, and CI/CD / orchestrator pipeline gates.
           </p>
         </div>
-        <Button variant="outline" size="sm" onClick={() => { void actionsQuery.refetch(); void eventsQuery.refetch(); }}>
-          <RefreshCw className="mr-2 h-3.5 w-3.5" />
+        <Button variant="outline" size="sm" className="rounded-full px-4 gap-2" onClick={() => { void actionsQuery.refetch(); void eventsQuery.refetch(); }}>
+          <RefreshMicroIcon className="h-3.5 w-3.5" spinning={actionsQuery.isFetching || eventsQuery.isFetching} />
           Refresh
         </Button>
       </div>
 
       {/* KPI Summary Strip */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground">Configured Policies</div>
-            <div className="text-2xl font-bold mt-1">{actions.length}</div>
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3.5">
+        <Card className="bento-card">
+          <CardContent className="p-5 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-medium text-slate-500">Configured Policies</div>
+              <div className="text-3xl font-extrabold tracking-tight tabular-nums text-slate-900 mt-1">{actions.length}</div>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700 border border-sky-200/60">Active</span>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground">Alerts Fired (Recent)</div>
-            <div className="text-2xl font-bold text-indigo-600 mt-1">{firedCount}</div>
+        <Card className="bento-card">
+          <CardContent className="p-5 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-medium text-slate-500">Alerts Fired (Recent)</div>
+              <div className="text-3xl font-extrabold tracking-tight tabular-nums text-sky-600 mt-1">{firedCount}</div>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold pill-excellent">Live</span>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground">Cooldown Suppressed</div>
-            <div className="text-2xl font-bold text-amber-600 mt-1">{suppressedCount}</div>
+        <Card className="bento-card">
+          <CardContent className="p-5 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-medium text-slate-500">Cooldown Suppressed</div>
+              <div className="text-3xl font-extrabold tracking-tight tabular-nums text-amber-600 mt-1">{suppressedCount}</div>
+            </div>
+            <span className="px-2.5 py-0.5 rounded-full text-[10px] font-semibold pill-warning">Muted</span>
           </CardContent>
         </Card>
-        <Card>
-          <CardContent className="p-4">
-            <div className="text-xs text-muted-foreground">Delivery Errors</div>
-            <div className="text-2xl font-bold text-rose-600 mt-1">{failedCount}</div>
+        <Card className="bento-card">
+          <CardContent className="p-5 flex items-center justify-between">
+            <div>
+              <div className="text-xs font-medium text-slate-500">Delivery Errors</div>
+              <div className="text-3xl font-extrabold tracking-tight tabular-nums text-rose-600 mt-1">{failedCount}</div>
+            </div>
+            <span className={cn("px-2.5 py-0.5 rounded-full text-[10px] font-semibold", failedCount === 0 ? "pill-excellent" : "pill-critical")}>
+              {failedCount === 0 ? "Healthy" : "Check"}
+            </span>
           </CardContent>
         </Card>
       </div>
@@ -192,7 +209,7 @@ export default function AlertsCenter() {
               <Switch checked={onStatusChangeOnly} onCheckedChange={setOnStatusChangeOnly} />
               <Label className="text-xs whitespace-nowrap">On change</Label>
             </div>
-            <Button onClick={() => saveMut.mutate()} disabled={saveMut.isPending} className="h-9">
+            <Button onClick={() => saveMut.mutate()} disabled={saveMut.isPending} className="h-9 rounded-full bg-slate-900 text-white hover:bg-slate-800 px-5">
               Save Policy
             </Button>
           </div>

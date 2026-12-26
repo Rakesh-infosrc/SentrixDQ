@@ -287,11 +287,11 @@ function IntegrationsLegacy() {
   };
 
   return (
-    <main className="flex h-[calc(100vh-3rem)] min-h-0 w-full overflow-hidden">
+    <main className="flex h-[calc(100vh-4.5rem)] min-h-0 w-full gap-4 overflow-hidden">
       {/* LEFT: Connections */}
-      <div className="flex w-80 shrink-0 flex-col border-r bg-card">
-        <div className="shrink-0 border-b p-3 space-y-2">
-          <h1 className="text-lg font-semibold">Connections</h1>
+      <div className="flex w-80 shrink-0 flex-col bento-card overflow-hidden">
+        <div className="shrink-0 border-b border-slate-100 p-4 space-y-2.5 bg-gradient-to-br from-sky-50/60 via-white to-white">
+          <h1 className="text-base font-bold tracking-tight text-slate-900">Connections</h1>
           <Select value={datasource} onValueChange={(v) => { setDatasource(v as Datasource); setConnectionId(null); setStep(1); }}>
             <SelectTrigger className="h-8 text-xs">
               <SelectValue />
@@ -782,16 +782,16 @@ function ConnectionSetupStepper({
   const filteredDbs = scopeSearch.trim() ? databases.filter((d) => d.toLowerCase().includes(scopeSearch.toLowerCase())) : databases;
 
   return (
-    <div className="flex h-full flex-col overflow-hidden">
-      <div className="shrink-0 flex items-center gap-2 border-b px-4 py-2">
+    <div className="flex h-full flex-col overflow-hidden bento-card">
+      <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/50 px-5 py-3">
         {steps.map((s) => (
           <Button
             key={s.n}
-            variant={step === s.n ? "secondary" : "ghost"}
+            variant={step === s.n ? "default" : "ghost"}
             size="sm"
             onClick={() => setStep(s.n)}
             disabled={s.n === 3 && !canProceedToScope}
-
+            className="h-8 px-3.5 text-xs"
           >
             {s.n}. {s.label}
           </Button>
@@ -1003,7 +1003,7 @@ function ConnectionSetupStepper({
                     </div>
                   )}
                   {scopeDatabasesLoading ? (
-                    <p className="text-xs text-muted-foreground py-2">Loading databasesâ€¦</p>
+                    <p className="text-xs text-muted-foreground py-2">Loading databases…</p>
                   ) : filteredDbs.length === 0 ? (
                     <p className="text-xs text-muted-foreground py-2">
                       {scopeError ? "Failed to list databases. Check permissions." : "No databases found. Test the connection first."}

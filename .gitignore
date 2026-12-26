@@ -81,3 +81,6 @@ docs/**/databricks_live_validation_report.json
 
 # LocalStack
 .localstack/
+
+# Captured screenshots
+screenshorts/

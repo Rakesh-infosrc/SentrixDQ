@@ -155,11 +155,12 @@ def _coerce_table_config(value: TableConfig | dict[str, Any] | None) -> TableCon
     return None
 
 
-def load_table_config(datasource: DatasourceType, table_name: str, connection_id: str | None = None) -> TableConfig | None:
+def load_table_config(datasource: DatasourceType | str, table_name: str, connection_id: str | None = None) -> TableConfig | None:
     env = get_settings().environment.value
+    ds_val = datasource.value if hasattr(datasource, "value") else str(datasource).lower()
 
     def _load() -> TableConfig | None:
-        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
+        item = get_config_store().get_table_config(env, ds_val, table_name, connection_id=connection_id)
         if not item or not isinstance(item.get("config_json"), dict):
             return None
         cfg_dict = item["config_json"]
@@ -171,7 +172,7 @@ def load_table_config(datasource: DatasourceType, table_name: str, connection_id
 
     cached = get_or_load(
         "table_config",
-        (env, datasource.value, table_name, connection_id or ""),
+        (env, ds_val, table_name, connection_id or ""),
         _load,
     )
     return _coerce_table_config(cached)

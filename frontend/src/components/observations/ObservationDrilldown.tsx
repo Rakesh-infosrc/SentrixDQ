@@ -835,16 +835,17 @@ export function ObservationDrilldown({ failure, open, onOpenChange, onNavigateTo
                      </div>
                      
                      <div className="relative flex flex-col items-center justify-center py-2">
-                        <div className="text-[32px] font-black text-slate-900 dark:text-white absolute inset-0 flex flex-col items-center justify-center pt-2">
+                        <div className="absolute inset-2 rounded-full bento-aura-ring opacity-75 blur-[1px]" />
+                        <div className="text-[32px] font-black text-slate-900 dark:text-white absolute inset-0 flex flex-col items-center justify-center pt-1 z-10">
                             <span className="tracking-tighter leading-none">{dqScore}%</span>
-                            <span className="text-[8px] text-slate-400 uppercase font-black tracking-tighter">Health</span>
+                            <span className="text-[9px] text-slate-500 uppercase font-bold tracking-wider">Health</span>
                         </div>
-                        <svg className="w-36 h-36 transform -rotate-90">
-                           <circle cx="72" cy="72" r="64" stroke="currentColor" strokeWidth="10" fill="transparent" className="text-slate-100 dark:text-slate-800" />
+                        <svg className="w-36 h-36 transform -rotate-90 relative z-0">
+                           <circle cx="72" cy="72" r="58" stroke="currentColor" strokeWidth="10" fill="white" className="text-slate-100 dark:text-slate-800" />
                            <circle 
-                             cx="72" cy="72" r="64" stroke="currentColor" strokeWidth="10" fill="transparent" 
-                             strokeDasharray={402}
-                             strokeDashoffset={402 - (402 * dqScore) / 100}
+                             cx="72" cy="72" r="58" stroke="currentColor" strokeWidth="10" fill="transparent" 
+                             strokeDasharray={364}
+                             strokeDashoffset={364 - (364 * dqScore) / 100}
                              strokeLinecap="round"
                              className="text-sky-500 transition-all duration-1000 ease-out" 
                            />
@@ -854,11 +855,11 @@ export function ObservationDrilldown({ failure, open, onOpenChange, onNavigateTo
                 </div>
                 )}
 
-                <div className="bg-slate-900 p-6 rounded-2xl border border-slate-800 shadow-xl space-y-3">
-                   <div className="text-[10px] font-black text-slate-500 uppercase tracking-widest flex items-center gap-2">
-                      <Activity className="w-3.5 h-3.5 text-sky-500" /> Root Cause Analysis
+                <div className="bento-aura-mist p-6 rounded-3xl border border-slate-200/80 shadow-sm space-y-2.5">
+                   <div className="text-[11px] font-bold text-slate-600 uppercase tracking-widest flex items-center gap-2">
+                      <Activity className="w-4 h-4 text-sky-600" /> Root Cause Analysis
                    </div>
-                   <div className="text-sm font-bold text-slate-200 leading-relaxed italic border-l-4 border-blue-500 pl-6 py-2 min-h-[3rem]">
+                   <div className="text-sm font-semibold text-slate-800 leading-relaxed border-l-4 border-sky-500 pl-5 py-1.5 min-h-[2.5rem]">
                       {effectiveHdr?.explanation_summary || summarySlice?.explanation_summary || failure.explanation || "Analyzing rule failures to derive root cause..."}
                    </div>
                 </div>
@@ -1295,17 +1296,17 @@ export function ObservationDrilldown({ failure, open, onOpenChange, onNavigateTo
         </ScrollArea>
 
         {/* ACTION FOOTER */}
-        <div className="p-6 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex gap-4">
+        <div className="p-5 bg-white dark:bg-slate-900 border-t border-slate-200/70 flex gap-3">
            <Button 
-             className="flex-1 h-12 bg-sky-600 hover:bg-sky-700 text-white font-black text-[11px] uppercase tracking-widest rounded-2xl shadow-xl transition-all active:scale-95 gap-2"
+             className="flex-1 h-11 bg-slate-900 hover:bg-slate-800 text-white font-semibold text-xs rounded-full shadow-md transition-all active:scale-95 gap-2"
              onClick={() => setIsIncidentOpen(true)}
            >
-              <Ticket className="w-5 h-5" />
-              {effectiveHdr?.incident ? "Manage Resolution Hub" : "Raise DQ ticket"}
+              <Ticket className="w-4 h-4" />
+              {effectiveHdr?.incident ? "Manage Resolution Hub" : "Raise DQ Ticket"}
            </Button>
            <Button 
              variant="outline"
-             className="flex-1 h-12 border-slate-200 dark:border-slate-800 font-black text-[11px] uppercase tracking-widest rounded-2xl transition-all active:scale-95 gap-2"
+             className="flex-1 h-11 border-slate-200 dark:border-slate-800 font-semibold text-xs rounded-full transition-all active:scale-95 gap-2"
              onClick={async () => {
                 setIsRunning(true);
                 try {

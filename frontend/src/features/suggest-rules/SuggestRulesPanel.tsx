@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "@/hooks/use-toast";
 import { RefreshCw, Trash2 } from "lucide-react";
+import { AnalyticsSearchIcon, SendMicroIcon } from "@/components/icons/CustomIcons";
 import {
   addSuggestedRulesToTable,
   generateRulesFromPrompt,
@@ -206,15 +207,23 @@ export function SuggestRulesPanel({
   const mappingRows = generateResp?.schema_match ? buildColumnMappingRows(generateResp.schema_match) : [];
 
   return (
-    <div className="grid h-full grid-rows-[auto_1fr] gap-3">
-      <Card className="shadow-none">
-        <CardHeader className="pb-2">
-          <CardTitle className="text-sm">Suggest & Generate Rules (Live Table, AI Prompt, ODCS Contract, File)</CardTitle>
-          <p className="text-xs text-muted-foreground">
+    <div className="grid h-full grid-rows-[auto_1fr] gap-3.5">
+      <Card className="bento-card shadow-none overflow-hidden">
+        <CardHeader className="pb-2.5 bg-gradient-to-r from-sky-50/70 via-white to-teal-50/60 border-b border-slate-100">
+          <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2">
+              <AnalyticsSearchIcon className="h-7 w-7" />
+              <CardTitle className="text-sm font-bold text-slate-900">AI Rule Copilot &amp; Contract Studio</CardTitle>
+            </div>
+            <span className="rounded-full bg-sky-100/80 text-sky-700 border border-sky-200/70 px-2.5 py-0.5 text-[10px] font-semibold">
+              4 Synthesis Modes
+            </span>
+          </div>
+          <p className="text-xs text-slate-500">
             Profile the live warehouse table without CSV exports, synthesize rules from English, import an ODCS contract, or upload CSV/Excel.
           </p>
         </CardHeader>
-        <CardContent className="space-y-3">
+        <CardContent className="space-y-3 pt-4">
           <Tabs value={mode} onValueChange={(v) => setMode(v as typeof mode)}>
             <TabsList className="grid w-full grid-cols-4 h-9">
               <TabsTrigger value="live" className="text-xs">Live Table Profile</TabsTrigger>
@@ -223,23 +232,42 @@ export function SuggestRulesPanel({
               <TabsTrigger value="file" className="text-xs">CSV / Excel</TabsTrigger>
             </TabsList>
 
-            <TabsContent value="live" className="pt-2 flex items-center justify-between gap-3">
-              <p className="text-xs text-muted-foreground">
-                Queries bounded live statistics directly on <strong>{selectedTable || "selected table"}</strong> to auto-detect keys, SCD2 intervals, timestamps, arrays, sentinels, and bounds.
-              </p>
-              <Button onClick={() => liveProfileMut.mutate()} disabled={!selectedTable || liveProfileMut.isPending} className="shrink-0">
-                {liveProfileMut.isPending ? (
-                  <>
-                    <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
-                    Profiling Table…
-                  </>
-                ) : (
-                  "Profile Live Table"
-                )}
-              </Button>
+            <TabsContent value="live" className="pt-2">
+              <div className="flex items-center justify-between gap-3 rounded-2xl bento-aura-cyan p-4 border border-sky-200/60">
+                <p className="text-xs text-slate-700 leading-relaxed">
+                  Queries bounded live statistics directly on <strong>{selectedTable || "selected table"}</strong> to auto-detect keys, SCD2 intervals, timestamps, arrays, sentinels, and bounds.
+                </p>
+                <Button onClick={() => liveProfileMut.mutate()} disabled={!selectedTable || liveProfileMut.isPending} className="shrink-0">
+                  {liveProfileMut.isPending ? (
+                    <>
+                      <RefreshCw className="mr-2 h-4 w-4 animate-spin" />
+                      Profiling Table…
+                    </>
+                  ) : (
+                    "Profile Live Table"
+                  )}
+                </Button>
+              </div>
             </TabsContent>
 
-            <TabsContent value="prompt" className="pt-2 space-y-2">
+            <TabsContent value="prompt" className="pt-2 space-y-2.5">
+              <div className="flex flex-wrap gap-1.5">
+                {[
+                  "Primary keys never null",
+                  "Freshness within 60m",
+                  "No negative amounts",
+                  "No 32767 sentinels",
+                ].map((chip) => (
+                  <button
+                    key={chip}
+                    type="button"
+                    onClick={() => setPromptText((prev) => (prev.trim() ? `${prev.trim()}, ${chip.toLowerCase()}` : chip))}
+                    className="rounded-full border border-slate-200 bg-slate-50 px-2.5 py-0.5 text-[11px] font-medium text-slate-600 hover:bg-sky-50 hover:text-sky-700 hover:border-sky-200 transition-colors"
+                  >
+                    + {chip}
+                  </button>
+                ))}
+              </div>
               <Textarea
                 rows={3}
                 value={promptText}
@@ -249,6 +277,7 @@ export function SuggestRulesPanel({
               />
               <div className="flex justify-end">
                 <Button onClick={() => promptMut.mutate()} disabled={!selectedTable || !promptText.trim() || promptMut.isPending} size="sm">
+                  <SendMicroIcon className="h-3.5 w-3.5 mr-1.5" />
                   {promptMut.isPending ? "Compiling…" : "Generate from Prompt"}
                 </Button>
               </div>

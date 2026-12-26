@@ -33,6 +33,7 @@ import { OverviewTab } from "@/components/tables/OverviewTab";
 import { QuarantineActionsTab } from "@/components/tables/QuarantineActionsTab";
 import { RowAnomaliesTab } from "@/components/tables/RowAnomaliesTab";
 import { triggerTableExecution } from "@/lib/api-scoring";
+import { DownloadMicroIcon, RefreshMicroIcon } from "@/components/icons/CustomIcons";
 import { useConnectionContext, type Datasource } from "@/contexts/ConnectionContext";
 import {
   keepPreviousData,
@@ -2462,13 +2463,14 @@ export default function TablesRules() {
 
   return (
     <div className="flex h-full min-h-0 flex-col gap-3 overflow-hidden">
-        <header className="shrink-0 border-b bg-[#f8fafc]/95 flex flex-wrap items-center justify-between gap-2 py-2">
-          <div>
-            <h1 className="text-lg font-semibold">Tables & Rules</h1>
+        <header className="shrink-0 rounded-3xl border border-slate-200/75 bg-white/95 px-5 py-2.5 shadow-[0_6px_24px_-6px_rgba(15,23,42,0.05)] flex flex-wrap items-center justify-between gap-2">
+          <div className="flex items-center gap-2.5">
+            <span className="h-2.5 w-2.5 rounded-full bg-sky-400 shadow-[0_0_8px_rgba(56,189,248,0.8)]" />
+            <h1 className="text-base font-bold tracking-tight text-slate-900">Tables &amp; Rules</h1>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap justify-end">
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search table..." className="h-9 w-[220px]" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Filter table tree..." className="h-8 w-[190px] rounded-full bg-slate-50 border-slate-200/80 text-xs px-3.5" />
             {!DATABRICKS_ONLY_DEMO && (
             <Select value={filterDs} onValueChange={(v) => setFilterDs(v === "all" ? "all" : (v as DatasourceKey))}>
               <SelectTrigger className="h-9 w-[180px]">
@@ -2696,7 +2698,7 @@ export default function TablesRules() {
                   {catalogRefreshing ? (
                     <Loader2 className="mr-2 h-4 w-4 animate-spin" />
                   ) : (
-                    <RefreshCw className="mr-2 h-4 w-4" />
+                    <RefreshMicroIcon className="mr-2 h-4 w-4" />
                   )}
                   Refresh inventory
                 </Button>
@@ -2725,7 +2727,7 @@ export default function TablesRules() {
         </header>
 
         <div className="flex-1 min-h-0 overflow-y-auto min-w-0">
-        <section className="grid min-h-0 grid-cols-1 gap-3 lg:grid-cols-[380px_1fr] lg:min-h-[calc(100vh-11rem)]">
+        <section className="grid min-h-0 grid-cols-1 gap-3.5 lg:grid-cols-[270px_1fr] lg:min-h-[calc(100vh-11rem)]">
           <Card className="min-h-0 h-full flex flex-col">
             <CardHeader className="flex flex-row items-center justify-between gap-3">
               <div className="min-w-0">
@@ -2938,7 +2940,7 @@ export default function TablesRules() {
                                                                       }}
                                                                     >
                                                                       <span className="truncate">{t.name}</span>
-                                                                      {active && <span className="text-primary shrink-0 text-[10px]">âœ“</span>}
+                                                                      {active && <Check className="h-3.5 w-3.5 text-sky-600 shrink-0" />}
                                                                     </button>
                                                                   );
                                                                 })}
@@ -3016,15 +3018,15 @@ export default function TablesRules() {
                 </CardHeader>
                 <CardContent className="min-h-0 flex-1 p-0 mt-3">
                   <Tabs value={activeTab} onValueChange={handleCatalogTabChange} className="flex min-h-0 flex-1 flex-col">
-                    <TabsList className="sticky top-0 z-20 shrink-0 bg-muted/95 p-1 rounded-lg h-10 w-full justify-start gap-1 backdrop-blur supports-[backdrop-filter]:bg-muted/80">
-                      <TabsTrigger value="overview" className="data-[state=active]:bg-background data-[state=active]:shadow-sm rounded-md px-4 text-xs font-semibold">Overview</TabsTrigger>
-                      <TabsTrigger value="rules" className="data-[state=active]:bg-background data-[state=active]:shadow-sm rounded-md px-4 text-xs font-semibold">Rules</TabsTrigger>
-                      <TabsTrigger value="suggest" className="data-[state=active]:bg-background data-[state=active]:shadow-sm rounded-md px-4 text-xs font-semibold">Suggest Rules</TabsTrigger>
-                      <TabsTrigger value="quarantine" className="data-[state=active]:bg-background data-[state=active]:shadow-sm rounded-md px-4 text-xs font-semibold whitespace-nowrap">Quarantine &amp; Actions</TabsTrigger>
-                      <TabsTrigger value="anomalies" className="data-[state=active]:bg-background data-[state=active]:shadow-sm rounded-md px-4 text-xs font-semibold whitespace-nowrap">Row Anomalies</TabsTrigger>
-                      <TabsTrigger value="history" className="data-[state=active]:bg-background data-[state=active]:shadow-sm rounded-md px-4 text-xs font-semibold whitespace-nowrap">Run History</TabsTrigger>
-                      <TabsTrigger value="execution" className="data-[state=active]:bg-background data-[state=active]:shadow-sm rounded-md px-4 text-xs font-semibold">Execution</TabsTrigger>
-                      <TabsTrigger value="add" className="data-[state=active]:bg-background data-[state=active]:shadow-sm rounded-md px-4 text-xs font-semibold">Add</TabsTrigger>
+                    <TabsList className="sticky top-0 z-20 shrink-0 bg-slate-100/95 p-1 rounded-full min-h-9 h-auto flex-wrap w-full justify-start gap-0.5 backdrop-blur border border-slate-200/70">
+                      <TabsTrigger value="overview" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold">Overview</TabsTrigger>
+                      <TabsTrigger value="rules" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold">Rules</TabsTrigger>
+                      <TabsTrigger value="suggest" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">Suggest Rules</TabsTrigger>
+                      <TabsTrigger value="quarantine" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">Quarantine &amp; Actions</TabsTrigger>
+                      <TabsTrigger value="anomalies" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">Row Anomalies</TabsTrigger>
+                      <TabsTrigger value="history" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">Run History</TabsTrigger>
+                      <TabsTrigger value="execution" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold">Execution</TabsTrigger>
+                      <TabsTrigger value="add" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold">Add</TabsTrigger>
                     </TabsList>
 
                     <TabsContent value="overview" className="min-h-0 flex-1 overflow-y-auto mt-2">
@@ -3076,7 +3078,17 @@ export default function TablesRules() {
                           <Button
                             size="sm"
                             variant="outline"
-                            className="h-9 text-xs gap-1.5"
+                            className="h-8 rounded-full px-3 text-xs gap-1.5"
+                            disabled={!selectedTable}
+                            onClick={openCreate}
+                          >
+                            <Plus className="h-3.5 w-3.5" />
+                            Add Rule
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 rounded-full px-3 text-xs gap-1.5"
                             disabled={visibleRules.length === 0}
                             onClick={() => {
                               const payload = {
@@ -3093,12 +3105,12 @@ export default function TablesRules() {
                               URL.revokeObjectURL(url);
                             }}
                           >
-                            <Download className="h-3.5 w-3.5" />
+                            <DownloadMicroIcon className="h-3.5 w-3.5" />
                             Export Rules
                           </Button>
                           <Button
                             size="sm"
-                            className="h-9 text-xs gap-1.5"
+                            className="h-8 rounded-full bg-slate-900 text-white hover:bg-slate-800 px-3.5 text-xs gap-1.5"
                             disabled={!selectedTable || visibleRules.length === 0 || runningRuleId === "__ALL__"}
                             onClick={async () => {
                               if (!selectedTable || !selectedDs) return;
@@ -3143,18 +3155,17 @@ export default function TablesRules() {
                           </Button>
                         </div>
                       </div>
-                      <div className="grid grid-cols-[minmax(140px,1.2fr)_1fr_120px_90px_90px_100px_90px_110px] gap-2 rounded-md border bg-card px-3 py-2 text-xs text-muted-foreground">
+                      <div className="grid grid-cols-[minmax(130px,1.4fr)_minmax(110px,1fr)_84px_64px_76px_64px_102px] gap-2 rounded-2xl border bg-slate-50/80 px-3 py-2 text-[11px] font-semibold text-slate-500">
                         <div>Rule name</div>
                         <div>Expectation</div>
                         <div>Column(s)</div>
                         <div>Severity</div>
-                        <div>Created by</div>
                         <div>Last run</div>
                         <div>Status</div>
                         <div className="text-right">Actions</div>
                       </div>
                       <ScrollArea className="flex-1 overflow-auto">
-                        <div className="divide-y rounded-md border border-t-0">
+                        <div className="divide-y rounded-2xl border mt-1.5 bg-white">
                           {visibleRules.map((r) => {
                             const open = !!expandedRules[r.id];
                             const ruleEditable = r.raw.is_editable !== false;
@@ -3162,9 +3173,9 @@ export default function TablesRules() {
                               <Collapsible key={r.id} open={open} onOpenChange={(o) => setExpandedRules((p) => ({ ...p, [r.id]: o }))}>
                                 <div
                                   className={cn(
-                                    "grid w-full grid-cols-[minmax(140px,1.2fr)_1fr_120px_90px_90px_100px_90px_110px] items-center gap-2 px-3 py-2 text-sm",
-                                    "hover:bg-muted/40",
-                                    open && "bg-muted/20"
+                                    "grid w-full grid-cols-[minmax(130px,1.4fr)_minmax(110px,1fr)_84px_64px_76px_64px_102px] items-center gap-2 px-3 py-2.5 text-sm",
+                                    "hover:bg-slate-50/80",
+                                    open && "bg-sky-50/30"
                                   )}
                                 >
                                   <CollapsibleTrigger asChild>
@@ -3177,13 +3188,9 @@ export default function TablesRules() {
                                       <span className="truncate">{r.name}</span>
                                     </button>
                                   </CollapsibleTrigger>
-                                  <div className="min-w-0 truncate" title={r.expectation}>{r.expectation}</div>
-                                  <div className="min-w-0 truncate" title={r.column ?? ""}>{r.column ?? "-"}</div>
-                                  <div className="text-muted-foreground">{r.severity}</div>
-
-                                  <div className="min-w-0 truncate text-xs text-muted-foreground" title={r.raw.created_by ?? ""}>
-                                    {r.raw.created_by?.trim() ? r.raw.created_by : "—"}
-                                  </div>
+                                  <div className="min-w-0 truncate text-xs text-slate-600" title={r.expectation}>{r.expectation}</div>
+                                  <div className="min-w-0 truncate text-xs" title={r.column ?? ""}>{r.column ?? "-"}</div>
+                                  <div className="text-xs text-muted-foreground">{r.severity}</div>
 
                                   {/* Last run: newest of execution history vs config last_run */}
                                   <div

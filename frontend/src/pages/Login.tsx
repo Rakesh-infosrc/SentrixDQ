@@ -71,19 +71,19 @@ const Login: React.FC = () => {
         role === 'SUPER_ADMIN' ? 'Super Administrator' : role === 'ADMIN' ? 'Administrator' : 'Data Analyst / User';
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 px-4 relative overflow-hidden">
-            <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_50%_0%,rgba(59,130,246,0.08),transparent_50%)]" />
-            <div className="absolute bottom-0 right-0 w-64 h-64 bg-blue-50/50 rounded-full blur-3xl -z-10" />
-            <div className="absolute top-1/4 left-1/4 w-32 h-32 bg-indigo-50/30 rounded-full blur-2xl -z-10" />
+        <div className="min-h-screen flex items-center justify-center bg-[#EFF3F7] px-4 relative overflow-hidden">
+            <div className="absolute top-0 left-0 w-full h-full bg-[radial-gradient(circle_at_50%_0%,rgba(14,165,233,0.14),transparent_55%)]" />
+            <div className="absolute bottom-0 right-0 w-72 h-72 bg-sky-200/40 rounded-full blur-3xl -z-10" />
+            <div className="absolute top-1/4 left-1/4 w-48 h-48 bg-teal-200/35 rounded-full blur-3xl -z-10" />
 
             <div className="w-full max-w-md relative z-10">
                 <div className="mb-10 text-center scale-105 transition-transform duration-500">
-                    <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight mb-3">Data Quality Demo</h1>
-                    <p className="text-slate-500 font-medium">Client preview — Asset Catalog &amp; Dashboard</p>
+                    <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight mb-2">Data Sentinel</h1>
+                    <p className="text-slate-500 font-medium text-sm">Data Quality &amp; Observability Platform</p>
                 </div>
 
-                <Card className="border-slate-200 bg-white/80 backdrop-blur-md shadow-[0_20px_50px_rgba(0,0,0,0.08)] border-t-white overflow-hidden">
-                    <div className="h-1.5 w-full bg-gradient-to-r from-blue-600 to-indigo-600" />
+                <Card className="rounded-3xl border-slate-200/80 bg-white/90 backdrop-blur-xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12)] overflow-hidden">
+                    <div className="h-1.5 w-full bg-gradient-to-r from-sky-400 via-cyan-500 to-teal-400" />
                     <CardHeader className="pt-8 px-8">
                         <div className="flex items-center justify-between mb-1">
                             <CardTitle className="text-2xl font-bold text-slate-900">

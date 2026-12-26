@@ -22,6 +22,7 @@ import { IncidentManager } from "./IncidentManager";
 import { Progress } from "@/components/ui/progress";
 import { useAuth } from "@/contexts/AuthContext";
 import { DASHBOARD_ASSETS_ONLY } from "@/lib/demo-config";
+import { DownloadMicroIcon } from "@/components/icons/CustomIcons";
 
 const SLATimer = ({ incident }: { incident: any }) => {
     if (!incident) return null;
@@ -101,7 +102,7 @@ export function GovernanceCenter({
         asset: null
     });
     
-    const [viewMode, setViewMode] = React.useState<"monitored" | "all">("monitored");
+    const [viewMode, setViewMode] = React.useState<"monitored" | "all">("all");
 
     const failureHours = timeRangeToFailureHours(timeRange);
 
@@ -262,46 +263,46 @@ export function GovernanceCenter({
         <div className="flex flex-col gap-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
 
             {/* MAIN GOVERNANCE GRID */}
-            <Card className="shadow-none border border-border/60 rounded-xl bg-white dark:bg-card">
-                <CardHeader className="bg-muted/5 border-b border-border/40 px-6 py-4 flex flex-row items-center justify-between">
+            <Card className="bento-card rounded-3xl bg-white dark:bg-card overflow-hidden">
+                <CardHeader className="bg-slate-50/50 border-b border-slate-100 px-6 py-4 flex flex-row items-center justify-between">
                     <div className="space-y-1">
-                        <CardTitle className="text-sm font-black uppercase tracking-widest flex items-center gap-2">
-                            <Layers className="h-4 w-4 text-indigo-600" /> {assetsOnly ? "Table Assets" : "Asset Governance Hub"}
+                        <CardTitle className="text-sm font-bold tracking-tight flex items-center gap-2 text-slate-900">
+                            <Layers className="h-4 w-4 text-sky-500" /> {assetsOnly ? "Table Assets" : "Asset Governance Hub"}
                             {govData?.summary && (
                                 <div className="ml-2 flex items-center gap-2">
-                                    <Badge variant="secondary" className="text-[10px] font-bold bg-muted/50 text-muted-foreground border-border/40">
+                                    <Badge variant="secondary" className="rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border-slate-200/70">
                                         Tables: {govData.summary.total_tables || 0}
                                     </Badge>
-                                    <Badge variant="secondary" className="text-[10px] font-bold bg-muted/50 text-muted-foreground border-border/40">
+                                    <Badge variant="secondary" className="rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border-slate-200/70">
                                         Failure Tables: {govData.summary.monitored_tables || 0}
                                     </Badge>
-                                    <Badge variant="secondary" className={cn("text-[10px] font-bold border-border/40", 
-                                        ((govData.summary.monitored_tables || 0) / (govData.summary.total_tables || 1)) >= 0.8 ? "bg-emerald-50 text-emerald-700" : "bg-amber-50 text-amber-700"
+                                    <Badge variant="secondary" className={cn("rounded-full text-[10px] font-semibold", 
+                                        ((govData.summary.monitored_tables || 0) / (govData.summary.total_tables || 1)) >= 0.8 ? "pill-excellent" : "pill-warning"
                                     )}>
                                         Coverage: {Math.round(((govData.summary.monitored_tables || 0) / (govData.summary.total_tables || 1)) * 100)}%
                                     </Badge>
                                 </div>
                             )}
                         </CardTitle>
-                        <p className="text-[10px] font-medium text-muted-foreground flex items-center gap-2 flex-wrap">
+                        <p className="text-xs text-slate-500 flex items-center gap-2 flex-wrap">
                             <span>
                                 {viewMode === "monitored"
                                     ? `Tables with failed rules on their latest DQ run in the ${timeRangeHubLabel(timeRange)} (${filteredAssets.length} shown).`
-                                    : `All monitored tables (${filteredAssets.length} shown). Use Failure Tables for time-filtered DQ failures.`}
+                                    : `All monitored tables (${filteredAssets.length} shown). Switch to Failure Tables to filter alerts.`}
                             </span>
                             {showBackgroundRefresh && (
-                                <span className="inline-flex items-center gap-1 text-indigo-600/80 font-bold uppercase tracking-tighter">
+                                <span className="inline-flex items-center gap-1 text-sky-600 font-semibold">
                                     <RefreshCw className="h-3 w-3 animate-spin" aria-hidden />
                                     Syncing
                                 </span>
                             )}
                         </p>
                     </div>
-                    <div className="flex items-center gap-2 shrink-0">
+                    <div className="flex items-center gap-2.5 shrink-0">
                         <Button
                             variant="outline"
                             size="sm"
-                            className="h-8 px-2.5 text-[10px] font-bold uppercase tracking-wider gap-1.5"
+                            className="h-8 px-3.5 rounded-full text-xs font-semibold gap-1.5 border-slate-200/80 hover:bg-slate-50"
                             disabled={filteredAssets.length === 0}
                             onClick={() => {
                                 const header = ["table_name", "datasource", "connection_id", "dq_status", "failure_count_24h", "last_run_at"];
@@ -323,16 +324,18 @@ export function GovernanceCenter({
                                 URL.revokeObjectURL(url);
                             }}
                         >
-                            <Download className="h-3.5 w-3.5" />
+                            <DownloadMicroIcon className="h-3.5 w-3.5" />
                             Export CSV
                         </Button>
-                        <div className="flex items-center bg-muted/30 p-0.5 rounded-lg border border-border/60 shrink-0">
+                        <div className="flex items-center bg-slate-100 p-1 rounded-full border border-slate-200/70 shrink-0">
                             <Button
-                                variant={viewMode === "monitored" ? "secondary" : "ghost"}
+                                variant="ghost"
                                 size="sm"
                                 className={cn(
-                                    "h-7 px-3 text-[10px] font-bold uppercase tracking-wider rounded-md",
-                                    viewMode === "monitored" && "bg-white shadow-sm",
+                                    "h-7 px-3.5 text-[11px] font-semibold rounded-full transition-all",
+                                    viewMode === "monitored"
+                                      ? "bg-slate-900 text-white shadow-sm hover:bg-slate-800 hover:text-white"
+                                      : "text-slate-600 hover:text-slate-900",
                                 )}
                                 onClick={() => {
                                     setViewMode("monitored");
@@ -341,11 +344,13 @@ export function GovernanceCenter({
                                 Failure Tables
                             </Button>
                             <Button
-                                variant={viewMode === "all" ? "secondary" : "ghost"}
+                                variant="ghost"
                                 size="sm"
                                 className={cn(
-                                    "h-7 px-3 text-[10px] font-bold uppercase tracking-wider rounded-md",
-                                    viewMode === "all" && "bg-white shadow-sm",
+                                    "h-7 px-3.5 text-[11px] font-semibold rounded-full transition-all",
+                                    viewMode === "all"
+                                      ? "bg-slate-900 text-white shadow-sm hover:bg-slate-800 hover:text-white"
+                                      : "text-slate-600 hover:text-slate-900",
                                 )}
                                 onClick={() => setViewMode("all")}
                             >
@@ -526,10 +531,10 @@ export function GovernanceCenter({
                                                             </Badge>
                                                         ) : assetsOnly ? (
                                                             <Badge className={cn(
-                                                                "text-[9px] font-black px-2 py-0.5 rounded border shadow-sm uppercase",
+                                                                "text-[10px] font-semibold px-3 py-0.5 rounded-full uppercase",
                                                                 asset.fail_count_24h && asset.fail_count_24h > 0
-                                                                    ? "bg-red-600 text-white border-red-700"
-                                                                    : "bg-emerald-500 text-white border-emerald-600"
+                                                                    ? "pill-critical"
+                                                                    : "pill-excellent"
                                                             )}>
                                                                 {asset.fail_count_24h && asset.fail_count_24h > 0 ? "Failing" : "Healthy"}
                                                             </Badge>

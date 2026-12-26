@@ -81,12 +81,12 @@ export function RowAnomaliesTab({
             <code>hardware_id</code>) and temporal trend residuals with per-feature attribution.
           </p>
         </CardHeader>
-        <CardContent className="space-y-3">
-          <div className="grid grid-cols-1 md:grid-cols-4 gap-3 items-end">
+        <CardContent className="space-y-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 items-end">
             <div>
               <Label className="text-xs">Group Baseline (<code>baseline_by</code>)</Label>
               <Select value={baselineCol} onValueChange={setBaselineCol}>
-                <SelectTrigger className="mt-1 h-9 text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="mt-1 h-9 rounded-xl text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none__">Whole Table (No Grouping)</SelectItem>
                   {columns.map((c) => (
@@ -98,7 +98,7 @@ export function RowAnomaliesTab({
             <div>
               <Label className="text-xs">Time Axis (<code>baseline_over_time</code>)</Label>
               <Select value={timeCol} onValueChange={setTimeCol}>
-                <SelectTrigger className="mt-1 h-9 text-xs"><SelectValue /></SelectTrigger>
+                <SelectTrigger className="mt-1 h-9 rounded-xl text-xs"><SelectValue /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="__none__">None (Static Distribution)</SelectItem>
                   {columns.map((c) => (
@@ -116,11 +116,13 @@ export function RowAnomaliesTab({
                 step={0.5}
                 value={thresholdPct}
                 onChange={(e) => setThresholdPct(Number(e.target.value))}
-                className="mt-1 h-9 text-xs"
+                className="mt-1 h-9 rounded-xl text-xs"
               />
             </div>
-            <Button onClick={() => detectMut.mutate()} disabled={detectMut.isPending} className="h-9">
-              {detectMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4" />}
+          </div>
+          <div className="flex justify-end">
+            <Button onClick={() => detectMut.mutate()} disabled={detectMut.isPending} className="h-9 rounded-full bg-slate-900 text-white hover:bg-slate-800 px-5 whitespace-nowrap shrink-0">
+              {detectMut.isPending ? <Loader2 className="mr-2 h-4 w-4 animate-spin" /> : <Sparkles className="mr-2 h-4 w-4 text-sky-300" />}
               Detect Row Anomalies
             </Button>
           </div>
