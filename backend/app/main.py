@@ -273,6 +273,15 @@ def create_app() -> FastAPI:
         except Exception as e:
             logger.warning("Metadata cache warmup failed to start: %s", e)
 
+        import os
+
+        if os.getenv("LAKEBASE_INIT_SCHEMA", "false").lower() == "true":
+            from app.providers.databricks.lakebase import init_schema
+
+            logger.info("[lakebase] Starting schema initialization...")
+            await asyncio.to_thread(init_schema)
+            logger.info("[lakebase] Schema initialization completed.")
+
     @app.on_event("shutdown")
     async def shutdown_event():
         import logging
