@@ -450,7 +450,10 @@ def init_schema(*, branch: str | None = None) -> None:
     """Idempotently bootstrap SentrixDQ OLTP schema inside Lakebase Postgres."""
     with get_connection(branch=branch) as conn:
         with conn.cursor() as cur:
-            cur.execute(_SCHEMA_DDL)
+            for statement in _SCHEMA_DDL.split(";"):
+                statement = statement.strip()
+                if statement:
+                    cur.execute(statement)
             cur.execute(
                 """
                 INSERT INTO sentrixdq.schema_migrations (version)
