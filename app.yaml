@@ -34,3 +34,5 @@ env:
     value: data-sentinel-dq-orchestrator
   - name: FRONTEND_DIST_PATH
     value: ./frontend/dist
+  - name: ENDPOINT_NAME
+    value: projects/sentrixdq-control/branches/production/endpoints/primary
