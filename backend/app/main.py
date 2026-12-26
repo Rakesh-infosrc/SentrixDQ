@@ -189,6 +189,12 @@ def create_app() -> FastAPI:
     app.include_router(business_router, prefix="/api")
     app.include_router(business_router, prefix="/api")
 
+    @app.get("/health/lakebase", tags=["health"])
+    def lakebase_health():
+        from app.providers.databricks.lakebase import healthcheck
+
+        return healthcheck()
+
     @app.get("/{full_path:path}", response_model=None)
     def frontend_spa_fallback(full_path: str, request: Request) -> FileResponse | dict[str, str]:
         if frontend_index.exists():
