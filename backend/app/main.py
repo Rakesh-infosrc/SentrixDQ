@@ -283,6 +283,13 @@ def create_app() -> FastAPI:
             shutdown_opentelemetry()
         except Exception:
             pass
+        try:
+            from app.providers.databricks.lakebase import close_all_pools
+
+            close_all_pools()
+            logger.info("[lakebase] Connection pools closed.")
+        except Exception as e:
+            logger.warning("[lakebase] Pool cleanup skipped: %s", e)
 
     return app
 
