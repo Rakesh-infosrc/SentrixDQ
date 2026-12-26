@@ -37,4 +37,4 @@ env:
   - name: ENDPOINT_NAME
     value: projects/sentrixdq-control/branches/production/endpoints/primary
   - name: LAKEBASE_INIT_SCHEMA
-    value: "true"
+    value: "false"
