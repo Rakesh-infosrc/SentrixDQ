@@ -97,3 +97,14 @@ def configure_logging(settings: Settings) -> None:
         logger.setLevel(logging.INFO)  # Show INFO from Uvicorn
         logger.addFilter(SuppressShutdownErrorsFilter())
 
+    # Silence verbose per-chunk SQL connector / HTTP client INFO logs to reduce stdout I/O overhead.
+    for noisy_logger in (
+        "databricks.sql",
+        "databricks.sql.auth",
+        "databricks.sql.backend",
+        "urllib3",
+        "httpx",
+        "httpcore",
+    ):
+        logging.getLogger(noisy_logger).setLevel(logging.WARNING)
+

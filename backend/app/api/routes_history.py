@@ -12,6 +12,7 @@ from app.services.history_store import fetch_table_history, fetch_run_details
 from app.core.dependencies import get_current_user
 from app.core.config import get_settings
 from app.domain.auth_models import User
+from app.services.rbac_scope_service import RbacScopeService
 
 logger = logging.getLogger(__name__)
 
@@ -55,6 +56,12 @@ def get_table_history(
     current_user: User = Depends(get_current_user)
 ):
     """Fetch recent runs for a table. Works for Databricks, Snowflake, and BigQuery by merging history layers."""
+    RbacScopeService.require_table_access(
+        current_user,
+        datasource or "databricks",
+        table_name,
+        connection_id,
+    )
     try:
         history: list[dict[str, Any]] = []
         if _use_firestore_history():
@@ -125,6 +132,13 @@ def get_run_details(
                 rule_id=rule_id,
             )
         if details:
+            if not RbacScopeService.is_super_admin(current_user):
+                RbacScopeService.require_table_access(
+                    current_user,
+                    str(details.get("warehouse_type") or details.get("datasource") or datasource or "databricks"),
+                    str(details.get("table_name") or ""),
+                    details.get("connection_id") or connection_id,
+                )
             return details
             
         # 2. Fallback to legacy store if we have rule_id and datasource

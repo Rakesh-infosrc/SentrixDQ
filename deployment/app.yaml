@@ -1,4 +1,4 @@
-# Data Sentinel — Databricks App runtime configuration
+# SentrixDQ — Databricks App runtime configuration
 # Canonical copy lives in deployment/app.yaml; build.sh syncs this to the repo root.
 # Databricks substitutes DATABRICKS_APP_PORT in the command port argument at runtime.
 

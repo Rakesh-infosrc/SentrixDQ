@@ -33,6 +33,18 @@ class LineageService:
 
     def _get_credentials(self) -> Dict[str, str]:
         creds = get_secret_store().load_secret(self.datasource, self.connection_id)
+        if not creds and (self.datasource or "").strip().lower() == "databricks":
+            try:
+                from app.services.databricks.workspace_identity import (
+                    WORKSPACE_CONNECTION_ID,
+                    is_workspace_identity_active,
+                    resolve_sql_credentials,
+                )
+
+                if self.connection_id == WORKSPACE_CONNECTION_ID or is_workspace_identity_active():
+                    creds = resolve_sql_credentials(prefer_user=True)
+            except Exception as exc:
+                logger.debug("Workspace identity SQL fallback failed for lineage: %s", exc)
         if not creds:
             raise Exception("Lineage Discovery Error: Missing credentials")
 

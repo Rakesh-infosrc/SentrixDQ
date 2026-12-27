@@ -632,10 +632,13 @@ export function ObservationDrilldown({ failure, open, onOpenChange, onNavigateTo
     connection_id,
   ]);
 
-  const failedRules =
-    (assetBundleQuery.data?.rules?.rule_wise_failures as any[]) ||
-    (assetDrillRulesQuery.data?.rule_wise_failures as any[]) ||
-    [];
+  const failedRules = React.useMemo(
+    () =>
+      (assetBundleQuery.data?.rules?.rule_wise_failures as any[]) ||
+      (assetDrillRulesQuery.data?.rule_wise_failures as any[]) ||
+      [],
+    [assetBundleQuery.data?.rules?.rule_wise_failures, assetDrillRulesQuery.data?.rule_wise_failures],
+  );
   const activeFailedRules = React.useMemo(
     () => failedRules.filter((r: any) => isFailedRuleStatus(r.status)),
     [failedRules],

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import logging
 import os
 import time
@@ -194,11 +196,36 @@ def resolve_workspace_user_identity(headers: dict[str, str] | None = None) -> di
     return {}
 
 
+def _token_supports_sql(token: str) -> bool:
+    """Return False when a JWT OBO token explicitly lists OAuth scopes without ``sql``."""
+    parts = token.split(".")
+    if len(parts) != 3:
+        return True
+    try:
+        padded = parts[1] + "=" * (-len(parts[1]) % 4)
+        claims = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        raw_scopes = claims.get("scope") if claims.get("scope") is not None else claims.get("scp")
+        if raw_scopes is None:
+            return True
+        if isinstance(raw_scopes, str):
+            scopes = {s.strip() for s in raw_scopes.split() if s.strip()}
+        elif isinstance(raw_scopes, list):
+            scopes = {str(s).strip() for s in raw_scopes if str(s).strip()}
+        else:
+            return True
+        if not scopes:
+            return True
+        return "sql" in scopes or "all-apis" in scopes
+    except Exception:
+        return True
+
+
 def resolve_sql_credentials(*, prefer_user: bool = True) -> dict[str, Any]:
     """
     Resolve SQL warehouse credentials for the active workspace context.
 
-    Prefers the forwarded user token (OBO) for data access; falls back to SP token.
+    Prefers the forwarded user token (OBO) when it includes ``sql`` scope;
+    falls back to the App Service Principal token otherwise.
     """
     host = workspace_host()
     http_path = warehouse_http_path()
@@ -209,8 +236,12 @@ def resolve_sql_credentials(*, prefer_user: bool = True) -> dict[str, Any]:
         )
 
     token: str | None = None
+    used_user_token = False
     if prefer_user:
-        token = get_user_access_token() or extract_user_access_token()
+        user_token = get_user_access_token() or extract_user_access_token()
+        if user_token and _token_supports_sql(user_token):
+            token = user_token
+            used_user_token = True
     if not token:
         token = get_service_principal_token()
     if not token:
@@ -224,7 +255,7 @@ def resolve_sql_credentials(*, prefer_user: bool = True) -> dict[str, Any]:
         "server_hostname": hostname,
         "http_path": http_path,
         "access_token": token,
-        "auth_mode": "user" if prefer_user and (get_user_access_token() or extract_user_access_token()) else "service_principal",
+        "auth_mode": "user" if used_user_token else "service_principal",
     }
 
 
@@ -237,23 +268,57 @@ def list_unity_catalogs(*, access_token: str | None = None) -> list[str]:
         return []
     hostname = host.removeprefix("https://").removeprefix("http://").strip("/")
     settings = get_databricks_settings()
+    catalogs: list[str] = []
+    rest_ok = False
     try:
-        response = requests.get(
-            f"https://{hostname}/api/2.0/unity-catalog/catalogs",
-            headers={"Authorization": f"Bearer {token}"},
-            timeout=settings.request_timeout_seconds,
-        )
-        if response.status_code >= 400:
-            return []
-        payload = response.json()
-        catalogs = [
-            str(item.get("name"))
-            for item in (payload.get("catalogs") or [])
-            if isinstance(item, dict) and item.get("name")
-        ]
-        return [c for c in catalogs if c and not c.startswith("system")]
+        params: dict[str, Any] = {}
+        while True:
+            response = requests.get(
+                f"https://{hostname}/api/2.0/unity-catalog/catalogs",
+                headers={"Authorization": f"Bearer {token}"},
+                params=params,
+                timeout=settings.request_timeout_seconds,
+            )
+            if response.status_code >= 400:
+                rest_ok = False
+                break
+            rest_ok = True
+            payload = response.json()
+            for item in (payload.get("catalogs") or []):
+                if isinstance(item, dict) and item.get("name"):
+                    catalogs.append(str(item["name"]))
+            next_token = payload.get("next_page_token")
+            if not next_token:
+                break
+            params = {"page_token": next_token}
+        if rest_ok:
+            return [c for c in catalogs if c and not c.startswith("system")]
     except Exception:
-        return []
+        rest_ok = False
+
+    if access_token is None:
+        try:
+            from databricks import sql  # type: ignore
+
+            creds = resolve_sql_credentials()
+            with sql.connect(
+                server_hostname=creds["server_hostname"],
+                http_path=creds["http_path"],
+                access_token=creds["access_token"],
+            ) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SHOW CATALOGS")
+                    rows = cur.fetchall()
+                    cols = [c[0] for c in (cur.description or [])]
+            idx = cols.index("catalog") if "catalog" in cols else 0
+            return [
+                str(r[idx])
+                for r in rows
+                if r and r[idx] and not str(r[idx]).startswith("system")
+            ]
+        except Exception as exc:
+            logger.debug("[workspace-identity] SQL SHOW CATALOGS fallback skipped: %s", exc)
+    return []
 
 
 def default_control_catalog() -> str | None:

@@ -27,11 +27,8 @@ import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, Command
 // Use a stable alias for ShieldAlert to avoid any potential shadowing issues
 const ShieldAlert = LucideShieldAlert;
 import { LineChart, Line, BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
-import { RuleEditorModal, type RuleEditorResult } from "@/components/rules/RuleEditorModal";
-import { HistoryTab } from "@/components/history/HistoryTab";
+import type { RuleEditorResult } from "@/components/rules/RuleEditorModal";
 import { OverviewTab } from "@/components/tables/OverviewTab";
-import { QuarantineActionsTab } from "@/components/tables/QuarantineActionsTab";
-import { RowAnomaliesTab } from "@/components/tables/RowAnomaliesTab";
 import { triggerTableExecution } from "@/lib/api-scoring";
 import { DownloadMicroIcon, RefreshMicroIcon } from "@/components/icons/CustomIcons";
 import { useConnectionContext, type Datasource } from "@/contexts/ConnectionContext";
@@ -44,11 +41,35 @@ import {
   type QueryClient,
 } from "@tanstack/react-query";
 import { useLocation, useSearchParams } from "react-router-dom";
-import { SuggestRulesPanel } from "@/features/suggest-rules";
-import {
-  ScheduleDependencySection,
-  buildDefaultDependencyFields,
-} from "@/features/schedule-dependency/ScheduleDependencySection";
+import { buildDefaultDependencyFields } from "@/features/schedule-dependency/ScheduleDependencySection";
+
+const RuleEditorModal = React.lazy(() =>
+  import("@/components/rules/RuleEditorModal").then((m) => ({ default: m.RuleEditorModal })),
+);
+const HistoryTab = React.lazy(() =>
+  import("@/components/history/HistoryTab").then((m) => ({ default: m.HistoryTab })),
+);
+const QuarantineActionsTab = React.lazy(() =>
+  import("@/components/tables/QuarantineActionsTab").then((m) => ({ default: m.QuarantineActionsTab })),
+);
+const RowAnomaliesTab = React.lazy(() =>
+  import("@/components/tables/RowAnomaliesTab").then((m) => ({ default: m.RowAnomaliesTab })),
+);
+const AdvancedInsightsTab = React.lazy(() =>
+  import("@/components/tables/AdvancedInsightsTab").then((m) => ({ default: m.AdvancedInsightsTab })),
+);
+const SuggestRulesPanel = React.lazy(() =>
+  import("@/features/suggest-rules").then((m) => ({ default: m.SuggestRulesPanel })),
+);
+const ScheduleDependencySection = React.lazy(() =>
+  import("@/features/schedule-dependency/ScheduleDependencySection").then((m) => ({
+    default: m.ScheduleDependencySection,
+  })),
+);
+
+const TabLoadingFallback = (
+  <div className="p-4 text-sm text-muted-foreground">Loading...</div>
+);
 import { buildDependencyIdentifier } from "@/features/schedule-dependency/dependency-field-config";
 import type { ScheduleDependencyFields } from "@/features/schedule-dependency/types";
 import {
@@ -525,6 +546,10 @@ type BackendRule = {
   severity?: string;
   weight?: number;
   enabled?: boolean;
+  lifecycle_status?: "DRAFT" | "ACTIVE" | "DISABLED" | "DEPRECATED";
+  version?: number;
+  updated_at?: string | null;
+  updated_by?: string | null;
   meta?: Record<string, unknown>;
   created_by?: string | null;
   /** When false, only the creator (or elevated role) may edit/toggle/delete; run may still be allowed. */
@@ -854,6 +879,7 @@ function editorResultToRuleConfig(
     columns,
     weight: result.weight ?? 1,
     enabled: !!result.enabled,
+    lifecycle_status: result.lifecycle_status ?? "ACTIVE",
     kwargs: {
       ...params,
       scan_limit: result.scan_limit,
@@ -920,6 +946,8 @@ function getErrorTip(result: any) {
   return "Review the technical details below. If the error is unclear, try validating the rule syntax or checking if the source table schema has changed.";
 }
 
+const CATALOG_TABS = ["overview", "rules", "suggest", "quarantine", "anomalies", "insights", "history", "execution", "add"] as const;
+
 export default function TablesRules() {
   const {
     activeConnectionId,
@@ -934,13 +962,16 @@ export default function TablesRules() {
   } = useConnectionContext();
 
   const selectedDs = (globalSelectedDs as DatasourceKey) || DEFAULT_DATASOURCE;
-  const setSelectedDs = (ds: DatasourceKey) => setGlobalSelectedDs(ds);
+  const setSelectedDs = React.useCallback(
+    (ds: DatasourceKey) => setGlobalSelectedDs(ds),
+    [setGlobalSelectedDs],
+  );
 
   React.useEffect(() => {
     if (!isEnabledDatasource(selectedDs)) {
       setSelectedDs(DEFAULT_DATASOURCE);
     }
-  }, [selectedDs, setGlobalSelectedDs]);
+  }, [selectedDs, setSelectedDs]);
 
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -951,8 +982,6 @@ export default function TablesRules() {
 
   const [selectedConnectionId, setSelectedConnectionId] = React.useState<string | null>(null);
   const [activeTab, setActiveTab] = React.useState("overview");
-
-  const CATALOG_TABS = ["overview", "rules", "suggest", "history", "execution", "add"] as const;
 
   /** Deep link: datasource / connection / tab from URL (Applications → Catalog). */
   React.useEffect(() => {
@@ -3024,6 +3053,7 @@ export default function TablesRules() {
                       <TabsTrigger value="suggest" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">Suggest Rules</TabsTrigger>
                       <TabsTrigger value="quarantine" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">Quarantine &amp; Actions</TabsTrigger>
                       <TabsTrigger value="anomalies" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">Row Anomalies</TabsTrigger>
+                      <TabsTrigger value="insights" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">Insights &amp; Drift</TabsTrigger>
                       <TabsTrigger value="history" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold whitespace-nowrap">Run History</TabsTrigger>
                       <TabsTrigger value="execution" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold">Execution</TabsTrigger>
                       <TabsTrigger value="add" className="data-[state=active]:bg-slate-900 data-[state=active]:text-white data-[state=active]:shadow-sm rounded-full px-2.5 py-1 text-[11px] font-semibold">Add</TabsTrigger>
@@ -3046,14 +3076,16 @@ export default function TablesRules() {
                     </TabsContent>
 
                     <TabsContent value="history" className="min-h-0 flex-1 overflow-y-auto mt-2">
-                      <HistoryTab
-                        datasource={selectedDs}
-                        tableName={selectedTable}
-                        rules={rules}
-                        initialFilter={historyFilter}
-                        connectionId={selectedConnectionId}
-                        scheduledPollActive={scheduledRunHistoryPollActive}
-                      />
+                      <React.Suspense fallback={TabLoadingFallback}>
+                        <HistoryTab
+                          datasource={selectedDs}
+                          tableName={selectedTable}
+                          rules={rules}
+                          initialFilter={historyFilter}
+                          connectionId={selectedConnectionId}
+                          scheduledPollActive={scheduledRunHistoryPollActive}
+                        />
+                      </React.Suspense>
                     </TabsContent>
 
 
@@ -3186,6 +3218,14 @@ export default function TablesRules() {
                                     >
                                       {open ? <ChevronDown className="h-4 w-4 shrink-0 text-muted-foreground" /> : <ChevronRight className="h-4 w-4 shrink-0 text-muted-foreground" />}
                                       <span className="truncate">{r.name}</span>
+                                      <span className="shrink-0 font-mono text-[10px] text-muted-foreground">
+                                        v{r.raw.version ?? 1}
+                                      </span>
+                                      {r.raw.lifecycle_status && r.raw.lifecycle_status !== "ACTIVE" ? (
+                                        <Badge variant="outline" className="shrink-0 text-[9px] uppercase px-1.5 py-0 h-4">
+                                          {r.raw.lifecycle_status}
+                                        </Badge>
+                                      ) : null}
                                     </button>
                                   </CollapsibleTrigger>
                                   <div className="min-w-0 truncate text-xs text-slate-600" title={r.expectation}>{r.expectation}</div>
@@ -3407,14 +3447,16 @@ export default function TablesRules() {
 
                                        <TabsContent value="history" className="m-0 bg-white/30">
                                           <div className="h-[250px] w-full">
-                                             <HistoryTab 
-                                                datasource={selectedDs} 
-                                                tableName={selectedTable} 
-                                                rules={[r]} 
-                                                connectionId={selectedConnectionId}
-                                                initialFilter={null}
-                                                detailMode="inline"
-                                             />
+                                             <React.Suspense fallback={TabLoadingFallback}>
+                                               <HistoryTab 
+                                                  datasource={selectedDs} 
+                                                  tableName={selectedTable} 
+                                                  rules={[r]} 
+                                                  connectionId={selectedConnectionId}
+                                                  initialFilter={null}
+                                                  detailMode="inline"
+                                               />
+                                             </React.Suspense>
                                           </div>
                                        </TabsContent>
                                      </Tabs>
@@ -3706,14 +3748,16 @@ export default function TablesRules() {
                                   )}
                                 </div>
 
-                                  <ScheduleDependencySection
-                                    datasource={selectedDs}
-                                    tableName={selectedTable}
-                                    connectionId={selectedConnectionId || undefined}
-                                    value={dependencyFields}
-                                    onChange={setDependencyFields}
-                                    onValidatedChange={setDependencyValidated}
-                                  />
+                                  <React.Suspense fallback={TabLoadingFallback}>
+                                    <ScheduleDependencySection
+                                      datasource={selectedDs}
+                                      tableName={selectedTable}
+                                      connectionId={selectedConnectionId || undefined}
+                                      value={dependencyFields}
+                                      onChange={setDependencyFields}
+                                      onValidatedChange={setDependencyValidated}
+                                    />
+                                  </React.Suspense>
                           </div>
                         )}
 
@@ -3887,38 +3931,62 @@ export default function TablesRules() {
                     </TabsContent>
 
                     <TabsContent value="quarantine" className="min-h-0 flex-1 overflow-y-auto mt-2">
-                      <QuarantineActionsTab
-                        datasource={selectedDs}
-                        tableName={selectedTable}
-                        connectionId={selectedConnectionId}
-                      />
+                      <React.Suspense fallback={TabLoadingFallback}>
+                        <QuarantineActionsTab
+                          datasource={selectedDs}
+                          tableName={selectedTable}
+                          connectionId={selectedConnectionId}
+                        />
+                      </React.Suspense>
                     </TabsContent>
 
                     <TabsContent value="anomalies" className="min-h-0 flex-1 overflow-y-auto mt-2">
-                      <RowAnomaliesTab
-                        datasource={selectedDs}
-                        tableName={selectedTable}
-                        connectionId={selectedConnectionId}
-                        columns={availableColumns}
-                      />
+                      <React.Suspense fallback={TabLoadingFallback}>
+                        <RowAnomaliesTab
+                          datasource={selectedDs}
+                          tableName={selectedTable}
+                          connectionId={selectedConnectionId}
+                          columns={availableColumns}
+                        />
+                      </React.Suspense>
+                    </TabsContent>
+
+                    <TabsContent value="insights" className="min-h-0 flex-1 overflow-y-auto mt-2">
+                      <React.Suspense fallback={TabLoadingFallback}>
+                        <AdvancedInsightsTab
+                          datasource={selectedDs}
+                          tableName={selectedTable}
+                          connectionId={selectedConnectionId}
+                          columns={availableColumns}
+                          onRulesAdded={() => {
+                            void qc.invalidateQueries({
+                              queryKey: ["table_rules", selectedDs, selectedTable, selectedConnectionId],
+                              refetchType: "active",
+                            });
+                            handleCatalogTabChange("rules");
+                          }}
+                        />
+                      </React.Suspense>
                     </TabsContent>
 
                     <TabsContent value="suggest" className="min-h-0 flex-1 overflow-y-auto mt-2">
-                      <SuggestRulesPanel
-                        selectedTable={selectedTable}
-                        selectedDs={selectedDs}
-                        selectedConnectionId={selectedConnectionId}
-                        tableColumns={availableColumns}
-                        columnsLoading={columnsQuery.isLoading}
-                        columnsError={!!columnsQuery.error || !!(columnsQuery.data as { error?: string } | undefined)?.error}
-                        onRulesAdded={async () => {
-                          void qc.invalidateQueries({
-                            queryKey: ["table_rules", selectedDs, selectedTable, selectedConnectionId],
-                            refetchType: "active",
-                          });
-                          handleCatalogTabChange("rules");
-                        }}
-                      />
+                      <React.Suspense fallback={TabLoadingFallback}>
+                        <SuggestRulesPanel
+                          selectedTable={selectedTable}
+                          selectedDs={selectedDs}
+                          selectedConnectionId={selectedConnectionId}
+                          tableColumns={availableColumns}
+                          columnsLoading={columnsQuery.isLoading}
+                          columnsError={!!columnsQuery.error || !!(columnsQuery.data as { error?: string } | undefined)?.error}
+                          onRulesAdded={async () => {
+                            void qc.invalidateQueries({
+                              queryKey: ["table_rules", selectedDs, selectedTable, selectedConnectionId],
+                              refetchType: "active",
+                            });
+                            handleCatalogTabChange("rules");
+                          }}
+                        />
+                      </React.Suspense>
                     </TabsContent>
                   </Tabs>
                 </CardContent>
@@ -4463,38 +4531,42 @@ export default function TablesRules() {
         </Dialog>
 
         {editorOpen && (
-          <RuleEditorModal
-            open={editorOpen}
-            onOpenChange={setEditorOpen}
-            mode={editorMode}
-            selectedTable={selectedTable}
-            tableDatasource={selectedDs}
-            tableConnectionId={rulesQuery.data?.connection_id || selectedConnectionId}
-            availableColumns={availableColumns}
-            columnMetadata={columnsQuery.data?.columns_details}
-            availableDatasources={availableDatasources}
-            availableTables={availableTables}
-            initialTab={editorInitialTab}
-            initialImportText={editorImportSeed?.text}
-            initialImportFormat={editorImportSeed?.format ?? "yaml"}
-            initial={
-              editingRule
-                ? {
-                  id: editingRule.id,
-                  category: (editingRule.category ?? ("Completeness & Structure" as GeCategory)),
-                  ruleId: editingRule.expectation,
-                  params: editingRule.params ?? {},
-                  severity: editingRule.severity,
-                  weight: editingRule.weight ?? 1,
-                  scan_limit: (editingRule.raw.kwargs as any)?.scan_limit ?? null,
-                  enabled: editingRule.enabled,
-                }
-                : undefined
-            }
-            onSave={handleSave}
-            onSaveBatch={handleSaveBatch}
-            onImportComplete={handleImportComplete}
-          />
+          <React.Suspense fallback={null}>
+            <RuleEditorModal
+              open={editorOpen}
+              onOpenChange={setEditorOpen}
+              mode={editorMode}
+              selectedTable={selectedTable}
+              tableDatasource={selectedDs}
+              tableConnectionId={rulesQuery.data?.connection_id || selectedConnectionId}
+              availableColumns={availableColumns}
+              columnMetadata={columnsQuery.data?.columns_details}
+              availableDatasources={availableDatasources}
+              availableTables={availableTables}
+              initialTab={editorInitialTab}
+              initialImportText={editorImportSeed?.text}
+              initialImportFormat={editorImportSeed?.format ?? "yaml"}
+              initial={
+                editingRule
+                  ? {
+                    id: editingRule.id,
+                    category: (editingRule.category ?? ("Completeness & Structure" as GeCategory)),
+                    ruleId: editingRule.expectation,
+                    params: editingRule.params ?? {},
+                    severity: editingRule.severity,
+                    weight: editingRule.weight ?? 1,
+                    scan_limit: (editingRule.raw.kwargs as any)?.scan_limit ?? null,
+                    enabled: editingRule.enabled,
+                    lifecycle_status: editingRule.raw.lifecycle_status ?? "ACTIVE",
+                    version: editingRule.raw.version ?? 1,
+                  }
+                  : undefined
+              }
+              onSave={handleSave}
+              onSaveBatch={handleSaveBatch}
+              onImportComplete={handleImportComplete}
+            />
+          </React.Suspense>
         )}
     </div>
   );

@@ -1,61 +1,150 @@
-# DQ Demo — Databricks-Native Data Quality
+<div align="center">
 
-A client preview of Data Quality governance: connect Databricks, browse tables in the Asset Catalog, configure DQ rules, run checks, and monitor health on the Dashboard.
+![SentrixDQ — Databricks-Native Data Quality & Observability](docs/assets/sentrixdq-hero.svg)
 
-## Architecture
+<br/>
 
-The UI and API run locally during development. Backend persistence is **Databricks-native**:
+[![Databricks Apps](https://img.shields.io/badge/Databricks_Apps-OBO_Native-FF3621?style=for-the-badge&logo=databricks&logoColor=white)](docs/DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md)
+[![Lakebase Postgres](https://img.shields.io/badge/Lakebase-Serverless_Postgres-10B981?style=for-the-badge&logo=postgresql&logoColor=white)](docs/ARCHITECTURE.md)
+[![Delta Lake](https://img.shields.io/badge/Unity_Catalog-Delta_%26_Volumes-06B6D4?style=for-the-badge&logo=delta&logoColor=white)](docs/ARCHITECTURE.md)
+[![Apache Spark](https://img.shields.io/badge/Compute-SQL_%26_Spark-E25A1C?style=for-the-badge&logo=apachespark&logoColor=white)](docs/ARCHITECTURE.md)
+[![FastAPI](https://img.shields.io/badge/Backend-FastAPI-009688?style=for-the-badge&logo=fastapi&logoColor=white)](backend/README.md)
+[![Python](https://img.shields.io/badge/Python-3.11+-3776AB?style=for-the-badge&logo=python&logoColor=white)](backend/README.md)
+[![React](https://img.shields.io/badge/Frontend-React_%2B_Vite-61DAFB?style=for-the-badge&logo=react&logoColor=0F172A)](frontend/package.json)
+[![TypeScript](https://img.shields.io/badge/TypeScript-5.x-3178C6?style=for-the-badge&logo=typescript&logoColor=white)](frontend/tsconfig.json)
+[![Tailwind CSS](https://img.shields.io/badge/UI-Tailwind_%2B_shadcn%2Fui-38BDF8?style=for-the-badge&logo=tailwindcss&logoColor=white)](frontend/tailwind.config.ts)
 
-| Layer | Where it lives |
-|-------|----------------|
-| Connection registry | Local bootstrap JSON + Delta `control.connections` |
-| Workspace credentials | Encrypted local file + Delta `control.connection_secrets` |
-| Rules, schedules, configs | Delta `config.*` tables (per connection catalog) |
-| Execution results & history | Delta `results.*` tables |
-| Artifacts | Unity Catalog Volumes |
-| **Optional:** Delta file storage | Customer S3 bucket via `MANAGED LOCATION` (per connection) |
+</div>
 
-Databricks workspace tokens are **not** stored in `.env`. Each connection saves host, SQL warehouse HTTP path, and token through **Integrations**. An optional **Custom S3 root** per connection stores the DQ catalog’s Delta files in your bucket instead of Databricks default storage.
+**SentrixDQ** is an enterprise Data Quality (DQ) and Observability control plane built natively for **Databricks Apps**, **Unity Catalog**, and **Databricks Lakebase**. It unifies connection onboarding, catalog discovery, rule authoring (Live SQL Profiling, Natural Language, ODCS contracts, CSV/XLSX), Spark/SQL rule execution, weighted scorecards, incident remediation, RBAC governance, and freshness/schema-drift intelligence.
+
+![SentrixDQ Command Center Dashboard](docs/assets/dashboard-command-center.png)
 
 ---
 
-## How to start the application
+## Core Capabilities
 
-You need **two terminals** — backend first, then frontend.
+| Service / Domain | Technologies | Key Capabilities |
+|---|---|---|
+| **Connections & Identity** | Databricks Apps OBO · Secret Scopes | Dual **Workspace Identity (OBO)** and encrypted **Manual Connections** (Databricks SQL Warehouse, AWS Athena, ClickHouse, PostgreSQL); automated Unity Catalog provisioning; scoped DB/schema/table visibility. |
+| **Unity Catalog Discovery** | Databricks REST · SQL Warehouse | Multi-level catalog, schema, table/view, and column metadata discovery with connection-scoped isolation and TTL metadata caching. |
+| **Rule Copilot & Contracts** | Live SQL · NLP · ODCS v3 · GX | Built-in Great Expectations & custom SQL checks, bounded live SQL profiler, English-to-rule synthesis, ODCS YAML/JSON import, rule versioning, and lifecycle states. |
+| **Execution Engine** | SQL Warehouse · Databricks Connect | Dual **SQL Warehouse** & **Spark Connect** routing, bounded concurrency controls (`429 Retry-After`), async job tracking, quarantine row export, and PySpark code export. |
+| **Dashboards & Reporting** | Recharts · Delta Snapshots | Platform Health Score, 30d/7d trend curves, weighted DQ scorecards by metric and severity, table drilldowns, and CSV/JSON scorecard exports. |
+| **Alerts & Remediation** | Teams · Slack · PagerDuty · Webhooks | Policy-based quality gates with cooldown suppression, duplicate-safe incident lifecycle (`OPEN` → `INVESTIGATING` → `RESOLVED`), ownership assignment, and audit trail. |
+| **Governance & RBAC** | SCIM · Lakebase · Delta Audit | `SUPER_ADMIN` / `ADMIN` / `USER` enforcement across tables, connections, and dashboards; self-service access reviews; secret masking; immutable audit logs. |
+| **Advanced DQ Intelligence** | `DESCRIBE DETAIL` · MAD Stats · UC Lineage | **Data Freshness SLA** monitoring, **Schema Drift Detection** with impacted-rule mapping, multivariate row anomaly detection, trend regression, and lineage blast radius. |
 
-### 1. Backend (FastAPI) — port `8002`
+---
+
+## Production Architecture
+
+![SentrixDQ Production Architecture](docs/assets/production-architecture.svg)
+
+### How Each Service Works Together (End-to-End Flow)
+
+1. **Step 1 — Databricks Identity & React SPA:** Users sign in through Databricks Apps SSO / OBO token forwarding and interact with the React + Vite UI to browse catalogs, profile live tables, lock schema baselines, or run quality checks.
+2. **Step 2 — FastAPI Control Plane (`sentrixdq`):** Authenticates requests, checks RBAC catalog/table access, acquires a bounded execution slot (`HTTP 429` with `Retry-After` if saturated), and serves cached metadata using stale-while-revalidate policies.
+3. **Step 3 — SQL Warehouse & Spark Connect Compute:** Runs Great Expectations checks, custom SQL rules, Delta freshness (`DESCRIBE DETAIL`), schema drift checks, and MAD multivariate anomaly scoring directly against the warehouse or external connectors.
+4. **Step 4 — Scoring, Quarantine & Quality Gates:** Computes weighted DQ scores, isolates failing rows, deduplicates Incidents V2, fires Teams/Slack/PagerDuty alerts, and blocks CI/CD gates on SLA breaches.
+5. **Backing Storage & Security Guard:**
+   - **Databricks Lakebase (`sentrixdq-control` / `production`):** Stores transactional OLTP state with 50-minute OAuth token rotation and copy-on-write branching.
+   - **Unity Catalog (`dq_bootstrap`) & UC Volumes:** Stores authoritative `config.*`, `results.*`, `control.*`, `snapshots.*`, `audit.*` Delta tables and `failed_samples_volume` artifacts.
+   - **Secret Scopes & Redaction:** Encrypts credentials at rest, masks secrets on reads, enforces `nosniff`/`SAMEORIGIN`/`no-store` headers, and redacts sensitive query parameters from logs.
+
+---
+
+## Platform Walkthrough
+
+### 1. Asset Catalog, Live Profiling & Insights
+Browse Unity Catalog databases and schemas, inspect live column null rates and bounds, run freshness SLA checks, detect schema drift against locked baselines, and evaluate downstream lineage impact.
+
+![Asset Catalog Overview and Live Schema Explorer](docs/assets/asset-catalog-overview.png)
+
+### 2. AI Rule Copilot & Contract Studio
+Generate validated DQ and IoT rules without manual CSV exports via **Live Table Profile**, **Natural Language**, **ODCS Contracts**, or **CSV/Excel** uploads.
+
+![AI Rule Copilot and Contract Studio](docs/assets/ai-rule-studio.png)
+
+### 3. Multivariate Row Anomaly Detection & Trend Alerts
+Score rows against grouped baselines (`baseline_by`) or temporal trends (`baseline_over_time`) using robust MAD Z-scores with per-feature attribution.
+
+![Grouped and Time-Trend Row Anomaly Detection](docs/assets/row-anomaly-detection.png)
+
+### 4. Alerts, Quality Gates & Integrations
+Configure cooldown-protected notification channels and blocking pipeline gates, and onboard Databricks Workspace Identity or external warehouses through the 4-step wizard.
+
+![Alerts and Quality Gates Center](docs/assets/alerts-and-gates.png)
+
+![Databricks Integrations Setup Wizard](docs/assets/databricks-integrations.png)
+
+---
+
+## Repository Structure
+
+```text
+.
+├── app.yaml                     # Root Databricks App runtime config
+├── requirements.txt             # Root Python dependencies for App runtime
+├── backend/
+│   ├── app/                     # FastAPI routes, execution engines, providers, RBAC & insights
+│   ├── tests/                   # Phase 1–9 acceptance, provider, and Lakebase test suites
+│   └── .env.example             # Local development environment template
+├── frontend/
+│   ├── src/                     # React + TypeScript + Tailwind + shadcn/ui application
+│   └── dist/                    # Built SPA assets served by FastAPI
+├── deployment/
+│   ├── local-app/               # Staged Databricks App package (app.yaml, backend, frontend/dist)
+│   ├── workflows/               # Databricks Workflow scheduler definitions
+│   └── validate_deployment.py   # Pre-deploy package & configuration validator
+└── docs/
+    ├── assets/                  # Glassmorphic SVG banners, architecture diagram, logo & screenshots
+    ├── ARCHITECTURE.md          # Component & storage layout overview
+    ├── DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md  # Production deploy, health & rollback SOP
+    ├── SECURITY_CREDENTIALS.md  # Credential handling & secret hygiene guide
+    ├── DEMO_SCRIPT.md           # Client walkthrough & troubleshooting checklist
+    └── migration/DEPLOYMENT_GUIDE.md        # App container & environment reference
+```
+
+---
+
+## Production Deployment & Health Endpoints
+
+In production ([deployment/local-app/app.yaml](deployment/local-app/app.yaml)), SentrixDQ runs as a single `uvicorn` process serving `/api/*` and the compiled React SPA (`./frontend/dist`):
+
+- `PLATFORM=databricks`, `ENVIRONMENT=PROD`
+- `WORKSPACE_IDENTITY_ENABLED=true`, `USE_LOCAL_SECRETS=false`, `DATABRICKS_JSON_BOOTSTRAP=false`
+- `ENDPOINT_NAME=projects/sentrixdq-control/branches/production/endpoints/primary`
+
+See **[docs/DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md](docs/DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md)** for full staging, `databricks sync`, `frontend/dist` upload, snapshot deployment, and rollback commands.
+
+| Endpoint | Access | Purpose |
+|---|---|---|
+| `GET /health` | Public | Fast process liveness check (`Cache-Control: no-store`). |
+| `GET /ready` | Public | Readiness probe verifying Workspace Identity, Delta catalog, and SQL Warehouse. |
+| `GET /health/lakebase` | Public | Fast (4s bounded) Lakebase Postgres connectivity and branch latency check. |
+| `GET /api/admin/ops/status` | `SUPER_ADMIN` | Live metadata cache hit ratio, execution concurrency slot metrics, and Lakebase status. |
+| `GET /api/admin/diagnostics` | `SUPER_ADMIN` | End-to-end check across `secret_store`, `config_store`, `results_store`, and cache/concurrency stats. |
+| `POST /api/admin/cache/invalidate` | `SUPER_ADMIN` | Clear all or prefix-matched metadata cache entries with audit logging. |
+
+---
+
+## Local Development Quick Start
+
+### 1. Backend (`http://localhost:8002`)
 
 ```powershell
 cd backend
 python -m venv .venv
 .\.venv\Scripts\Activate.ps1
 pip install -r requirements.txt
-```
-
-Copy and edit environment (first time only):
-
-```powershell
 Copy-Item .env.example .env
-```
-
-Generate a Fernet key and paste it into `CREDENTIALS_ENCRYPTION_KEY` in `.env`:
-
-```powershell
+# Generate a Fernet key and set CREDENTIALS_ENCRYPTION_KEY in backend/.env:
 python -c "from cryptography.fernet import Fernet; print(Fernet.generate_key().decode())"
-```
-
-Start the API:
-
-```powershell
 uvicorn app.main:app --reload --port 8002
 ```
 
-| URL | Purpose |
-|-----|---------|
-| http://localhost:8002/docs | OpenAPI / Swagger |
-| http://localhost:8002/health | Health check |
-
-### 2. Frontend (Vite + React) — port `8080`
+### 2. Frontend (`http://localhost:8080`)
 
 ```powershell
 cd frontend
@@ -63,254 +152,55 @@ npm install
 npm run dev
 ```
 
-Open the UI at **http://localhost:8080**.
+Vite proxies `/api` requests automatically to `http://127.0.0.1:8002`.
 
-The Vite dev server proxies `/api` to `http://127.0.0.1:8002` (see `frontend/vite.config.ts`).
+---
 
-### 3. First-time Databricks setup
+## Security & Configuration Highlights
 
-1. Open **Integrations** in the UI.
-2. Create a Databricks connection.
-3. **(Optional)** Set **Custom S3 root** — e.g. `s3://your-bucket/dq-demo/` — if you want DQ Delta tables in your own S3 bucket (see [Custom S3 storage](#custom-s3-storage-optional) below). Leave empty for Databricks default workspace storage.
-4. Save **workspace host**, **SQL warehouse HTTP path**, and **personal access token**.
-5. Click **Verify & provision backend** — the app validates the warehouse (and S3 path if set), then creates the DQ catalog, schemas, Delta tables, and UC Volumes.
+- **Security Headers:** All responses include `X-Content-Type-Options: nosniff`, `X-Frame-Options: SAMEORIGIN`, `Referrer-Policy: strict-origin-when-cross-origin`, and `Permissions-Policy`. API responses enforce `Cache-Control: no-store`.
+- **Credential Redaction:** Passwords, tokens, and routing keys are masked on read; sensitive query parameters (`token`, `secret`, `password`, `api_key`, etc.) are redacted from `GET /api/admin/api-calls`.
+- **Secret Hygiene:** Never commit `.env`, `local_secrets.json`, `*.enc`, or `credentials.json`. See **[docs/SECURITY_CREDENTIALS.md](docs/SECURITY_CREDENTIALS.md)**.
 
-### Troubleshooting startup
+---
 
-**Port 8002 already in use**
+## Validation & Test Suites
 
 ```powershell
-netstat -ano | findstr :8002
-```
-
-With `uvicorn --reload`, a **child worker** may keep the port after the parent exits. List Python processes and stop the worker whose command line contains `spawn_main` or `uvicorn`:
-
-```powershell
-Get-CimInstance Win32_Process -Filter "Name='python.exe'" |
-  Select-Object ProcessId, CommandLine
-Stop-Process -Id <worker_pid> -Force
-```
-
-**Second `uvicorn` instance fails immediately**
-
-Error `only one usage of each socket address` means another backend is already running — use the existing one or free the port first.
-
-**UI shows “Sources Disconnected”**
-
-- Confirm backend is up (`http://localhost:8002/docs`).
-- Hard-refresh the browser (Ctrl+Shift+R).
-- Re-test the connection in Integrations if the Databricks token expired.
-
----
-
-## Rule execution: Spark vs SQL
-
-Rules run against the **real table** in your Databricks workspace (not in-memory sample data).
-
-### Routing model
-
-```
-Table run
-  ├── prepare batch once (SQL engine + optional Spark context)
-  ├── DESCRIBE TABLE (column casing / metadata)
-  └── for each enabled rule (sequential within the table):
-        ├── Spark route  → Databricks Connect + GE on Spark DataFrame
-        ├── SQL route    → SQL Warehouse (native SQL or Great Expectations)
-        └── Spark error  → optional fallback to SQL (DQ_SPARK_FALLBACK_SQL)
-```
-
-| Setting | Default (`.env.example`) | Demo `.env` |
-|---------|--------------------------|-------------|
-| `DQ_SPARK_EXECUTION_ENABLED` | `false` | `true` |
-| `DQ_SPARK_AUTO_ROUTING_ENABLED` | `true` | `true` |
-| `DQ_SPARK_AUTO_ROUTING_MIN_RULES` | `5` | `5` |
-| `DQ_SPARK_FALLBACK_SQL` | `true` | `true` |
-
-**Auto-routing policy** (when Spark is enabled):
-
-- Databricks datasource + compute config on the connection + **≥ 5 rules** in the run → Spark context is prepared; per-rule routing uses the allowlist.
-- Fewer than 5 rules (e.g. single manual run) → **SQL only** for the whole run.
-- `QueryExpectations` and custom SQL rules → **always SQL**.
-
-### What runs on Spark vs SQL
-
-**Spark** (27 expectations on the allowlist), including:
-
-- `expect_column_values_to_not_be_null`, `expect_column_values_to_be_unique`
-- `expect_column_values_to_be_between`, `expect_table_row_count_to_be_between`
-- LIKE / regex / distinct-value checks (Phase 2e set)
-
-**Always SQL**:
-
-- `QueryExpectations` (custom SQL)
-- `expect_table_columns_to_match_set` / `expect_table_columns_to_match_ordered_list` (schema metadata)
-- `expect_select_column_values_to_be_unique_within_record`
-- Statistical expectations (mean, median, stdev, KL divergence, …)
-
-### Parallelism
-
-| Scope | Behavior |
-|-------|----------|
-| **Rules within one table** | Sequential — one shared batch/DataFrame per table run |
-| **Multiple scheduled tables** | Parallel — APScheduler thread pool (~10 workers) |
-| **Manual “Run rule”** | Single rule; uses fast-manual path (skips some history/persist overhead) |
-
-### Performance notes
-
-- **SQL Warehouse** time dominates most rules (cold warehouse start, GE validator setup).
-- **Schema-only rules** (column list match) are metadata checks but still go through the GE SQL path today — expect tens of seconds, not milliseconds.
-- **Spark** shares one lazy DataFrame per table run; eligible rules avoid per-rule warehouse round-trips.
-- Enable metrics: `DQ_EXEC_METRICS_ENABLED=true` — look for `[DQ_METRICS]` in backend logs.
-
-Benchmark scripts:
-
-```powershell
-cd backend
-python scripts/benchmark_table_execution.py --help
-python scripts/benchmark_ux_latency.py
-```
-
-See also `docs/UX_LATENCY_BENCHMARK.md` and `docs/DQ_PHASE1_BENCHMARK_REPORT.md`.
-
----
-
-## Custom S3 storage (optional)
-
-By default, each Databricks connection provisions its DQ Unity Catalog using **Databricks-managed storage** in the workspace. No AWS setup is required.
-
-To store DQ Delta tables in **your own S3 bucket**, configure storage **per connection** (not in `.env`).
-
-### In the app
-
-1. **Integrations** → select your Databricks connection → **Step 1 — Connection details**.
-2. **Custom S3 root (optional):** enter a path with a trailing slash, e.g. `s3://dq-demo-dq-results/dq-demo/`.
-3. Save workspace host, SQL warehouse HTTP path, and token → **Save draft**.
-4. **Step 2 — Verify & provision backend** → **Verify & provision backend**.
-
-The provisioner runs these checks when S3 is set:
-
-| Stage | What it validates |
-|-------|-------------------|
-| SQL warehouse | Token and HTTP path work |
-| S3 path format | `s3://bucket/prefix/` |
-| External location | A Unity Catalog external location covers your path |
-| Storage access probe | Temporary `CREATE CATALOG … MANAGED LOCATION` on your S3 |
-| DQ provisioning | Creates the real DQ catalog (e.g. `dq_data_<id>`) on that path |
-
-On success, the UI shows the catalog name and S3 path. On failure, remediation hints point to the failed stage.
-
-Leave **Custom S3 root** empty to skip S3 validation and use Databricks default storage.
-
-### What you need in AWS + Databricks (summary)
-
-Custom S3 requires **four pieces** to work together:
-
-```
-S3 bucket + IAM role  →  Databricks account storage config  →  UC storage credential + external location  →  DQ Demo connection s3_root
-```
-
-| Layer | What to configure |
-|-------|-------------------|
-| **AWS** | S3 bucket, folder prefix, IAM role (trust policy + S3 permissions) |
-| **Databricks account console** | Storage configuration pointing at the bucket + IAM role |
-| **Databricks workspace** | Storage credential, external location (`s3://bucket/prefix/`), UC grants |
-| **DQ Demo** | Same S3 path in **Custom S3 root** on the connection |
-
-IAM trust policy templates for this repo live in [`aws_cli/`](aws_cli/) (`trust-policy-create.json`, `trust-policy-final.json`, `s3-permissions.json`).
-
-### Full step-by-step guide
-
-**[docs/S3_DATABRICKS_SETUP.md](docs/S3_DATABRICKS_SETUP.md)** — start-to-finish walkthrough:
-
-- Part 1: AWS (bucket, IAM role, permissions)
-- Part 2: Databricks account console (storage config)
-- Part 3: Unity Catalog (storage credential, external location, grants, dry-run SQL)
-- Part 4: DQ Demo connection and verify
-- Checklist and common errors (`EXTERNAL_LOCATION_DOES_NOT_EXIST`, `Assume Role failed`, etc.)
-
-> **Note:** `DATABRICKS_DQ_S3_ROOT` in `.env` is for bootstrap/admin scripts only. Per-connection storage is always set in **Integrations → Custom S3 root**.
-
----
-
-## Local connection & config storage
-
-### Backend (`backend/data/`)
-
-These files support **local dev bootstrap**. They are gitignored — do not commit them.
-
-| File | Purpose |
-|------|---------|
-| `databricks_connections.json` | Connection registry (id, name, catalog, **s3_root**, test status) |
-| `databricks_credentials.json.enc` | **Encrypted** workspace tokens (Fernet key in `.env`) |
-| `databricks_table_configs.json` | Optional rule/config mirror when `DATABRICKS_JSON_BOOTSTRAP=true` |
-
-**Credential resolution order** (at runtime):
-
-1. Local encrypted file (`databricks_credentials.json.enc`)
-2. Delta `control.connection_secrets` in the connection catalog
-3. Databricks Secret Scope (if configured)
-
-With `DATABRICKS_JSON_BOOTSTRAP=false` (recommended for Delta-only mode), rules and schedules are **authoritative in Delta**; the JSON files are not dual-written.
-
-Local SQLite (`backend/data-sentinel.db`) holds app metadata (users, teams, etc.) — not DQ results.
-
-### Frontend (browser)
-
-The UI caches metadata locally for faster reloads (no secrets):
-
-| Storage | Key | Contents |
-|---------|-----|----------|
-| `sessionStorage` | `dq_connections_cache_v1` | Last fetched connection list |
-| `sessionStorage` | `dq_catalog_tables_cache_v1` | Per-connection asset tree |
-| `localStorage` | `dq_active_connection_id_v2` | Selected connection(s) per datasource |
-| `localStorage` | `dq_selected_table` / `dq_selected_ds` | Last selected table and datasource |
-
-Clear site data in the browser if connections look stale after backend changes.
-
----
-
-## Environment
-
-`backend/.env` — app-level settings only (no workspace tokens):
-
-```env
-PLATFORM=databricks
-PORT=8002
-DISABLE_AUTH=true
-CREDENTIALS_ENCRYPTION_KEY=<fernet-key>
-DATABRICKS_JSON_BOOTSTRAP=false
-DQ_SPARK_EXECUTION_ENABLED=true
-DQ_SPARK_AUTO_ROUTING_MIN_RULES=5
-```
-
-Full reference: `backend/.env.example`.
-
-`frontend/.env` is optional (`VITE_DISABLE_AUTH`, `VITE_API_URL`). Defaults work for local dev.
-
----
-
-## Validation
-
-```powershell
-cd backend
-python -m pytest tests\test_databricks_platform_provider.py tests\test_ddl_ensure_cache.py
-python -m ruff check --select F app tests
-```
-
-Live workspace check (temporary credential file with `server_hostname`, `http_path`, `access_token`):
-
-```powershell
-cd backend
-python scripts\databricks_live_validation.py --credentials-file path\to\credentials.json --cleanup
+# Backend compile + acceptance & core suites
+$env:PYTHONPATH = "$PWD\backend"
+.\backend\.venv\Scripts\python.exe -m compileall -q .\backend\app
+.\backend\.venv\Scripts\python.exe -m unittest `
+  backend/tests/test_phase1_phase2_acceptance.py `
+  backend/tests/test_phase3_acceptance.py `
+  backend/tests/test_phase4_acceptance.py `
+  backend/tests/test_phase5_acceptance.py `
+  backend/tests/test_phase6_acceptance.py `
+  backend/tests/test_phase7_acceptance.py `
+  backend/tests/test_phase8_acceptance.py `
+  backend/tests/test_phase9_acceptance.py `
+  backend/tests/test_extended_dq_features.py `
+  backend/tests/test_lakebase_provider.py -v
+
+# Frontend TypeScript & Vite production build
+cd frontend
+npx tsc --noEmit
+npm run build
+cd ..
+
+# Deployment package validation
+.\backend\.venv\Scripts\python.exe deployment/validate_deployment.py
 ```
 
 ---
 
-## Related docs
+## Documentation Index
 
-| Doc | Topic |
-|-----|-------|
-| [backend/README.md](backend/README.md) | API entrypoint and scripts |
-| **[docs/S3_DATABRICKS_SETUP.md](docs/S3_DATABRICKS_SETUP.md)** | **Custom S3 + Databricks Unity Catalog (full guide)** |
-| [docs/UX_LATENCY_BENCHMARK.md](docs/UX_LATENCY_BENCHMARK.md) | UI/API latency analysis |
-| [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | Client demo walkthrough |
+| Document | Description |
+|---|---|
+| [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | System layers, Unity Catalog schemas, and credential flow |
+| [docs/DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md](docs/DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md) | Production deploy checklist, protected resources, and snapshot/flag rollback |
+| [docs/SECURITY_CREDENTIALS.md](docs/SECURITY_CREDENTIALS.md) | Secret storage policy and local credential setup |
+| [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | Step-by-step product walkthrough and troubleshooting Q&A |
+| [docs/migration/DEPLOYMENT_GUIDE.md](docs/migration/DEPLOYMENT_GUIDE.md) | Container layout and required environment variables |
+| [backend/README.md](backend/README.md) | Backend service entrypoint and operational scripts |

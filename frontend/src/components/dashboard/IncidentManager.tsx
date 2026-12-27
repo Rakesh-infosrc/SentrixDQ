@@ -350,7 +350,10 @@ export function IncidentManager({ open, onOpenChange, asset, incident }: Inciden
   const applicationPayloadName = selectedAppId
     ? selectedApp?.name || preview?.app_name || incident?.app_name || null
     : null;
-  const previewAssignees = preview?.available_assignees || [];
+  const previewAssignees = React.useMemo(
+    () => preview?.available_assignees || [],
+    [preview?.available_assignees],
+  );
   const teamUsers = React.useMemo(() => {
     if (previewAssignees.length > 0) {
       return previewAssignees.map((a) => ({

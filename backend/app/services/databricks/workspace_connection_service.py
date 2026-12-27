@@ -20,6 +20,54 @@ from app.services.databricks.workspace_identity import (
 
 logger = logging.getLogger(__name__)
 
+_WORKSPACE_NATIVE_DISMISSED_KEY = "__workspace_native_deleted__"
+_WORKSPACE_NATIVE_DISMISSED: bool | None = None
+_WORKSPACE_ENSURED_DOC: dict[str, Any] | None = None
+
+
+def _is_workspace_connection_dismissed() -> bool:
+    global _WORKSPACE_NATIVE_DISMISSED
+    if _WORKSPACE_NATIVE_DISMISSED is not None:
+        return _WORKSPACE_NATIVE_DISMISSED
+    try:
+        from app.providers.databricks.control_plane_store import platform_catalog, read_scope_delta
+
+        catalog = platform_catalog()
+        if catalog:
+            marker = read_scope_delta(_WORKSPACE_NATIVE_DISMISSED_KEY, catalog)
+            if isinstance(marker, dict) and marker.get("scope_enabled") is True:
+                _WORKSPACE_NATIVE_DISMISSED = True
+                return True
+    except Exception:
+        pass
+    _WORKSPACE_NATIVE_DISMISSED = False
+    return False
+
+
+def mark_workspace_connection_deleted(deleted: bool = True) -> None:
+    global _WORKSPACE_NATIVE_DISMISSED, _WORKSPACE_ENSURED_DOC
+    _WORKSPACE_NATIVE_DISMISSED = deleted
+    if deleted:
+        _WORKSPACE_ENSURED_DOC = None
+    try:
+        from app.providers.databricks.control_plane_store import platform_catalog, write_scope_delta
+
+        catalog = platform_catalog()
+        if catalog:
+            write_scope_delta(
+                _WORKSPACE_NATIVE_DISMISSED_KEY,
+                catalog,
+                {
+                    "scope_enabled": deleted,
+                    "allowed_databases": [],
+                    "allowed_schemas": [],
+                    "allowed_tables": [],
+                    "allowed_dashboards": [],
+                },
+            )
+    except Exception as exc:
+        logger.debug("[workspace-identity] dismissed marker update skipped: %s", exc)
+
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat()
@@ -36,10 +84,17 @@ def _resolve_catalog_name() -> str:
     return catalog_name_for_connection(WORKSPACE_CONNECTION_ID)
 
 
-def ensure_workspace_connection(*, datasource: str = "databricks") -> dict[str, Any] | None:
+def ensure_workspace_connection(*, datasource: str = "databricks", force: bool = False) -> dict[str, Any] | None:
     """Ensure the implicit workspace connection exists when native identity is active."""
+    global _WORKSPACE_ENSURED_DOC
     if not is_workspace_identity_active() or datasource != "databricks":
         return None
+    if force:
+        mark_workspace_connection_deleted(False)
+    elif _is_workspace_connection_dismissed():
+        return None
+    elif _WORKSPACE_ENSURED_DOC is not None:
+        return dict(_WORKSPACE_ENSURED_DOC)
 
     existing = bootstrap_get_connection(WORKSPACE_CONNECTION_ID)
     host = workspace_host()
@@ -64,7 +119,9 @@ def ensure_workspace_connection(*, datasource: str = "databricks") -> dict[str, 
             updated["updated_at"] = _now()
             updated["last_tested_at"] = _now()
             registry_put_connection(updated)
-        return _parse_doc(updated, include_scope=False)
+        parsed = _parse_doc(updated, include_scope=False)
+        _WORKSPACE_ENSURED_DOC = parsed
+        return dict(parsed)
 
     now = _now()
     doc: dict[str, Any] = {
@@ -95,12 +152,14 @@ def ensure_workspace_connection(*, datasource: str = "databricks") -> dict[str, 
     }
     registry_put_connection(doc)
     logger.info("[workspace-identity] created workspace-native connection catalog=%s", catalog_name)
-    return _parse_doc(doc, include_scope=False)
+    parsed = _parse_doc(doc, include_scope=False)
+    _WORKSPACE_ENSURED_DOC = parsed
+    return dict(parsed)
 
 
 def workspace_context_payload() -> dict[str, Any]:
     catalogs = list_unity_catalogs()
-    conn = ensure_workspace_connection()
+    conn = ensure_workspace_connection(force=True)
     return {
         "native": is_workspace_identity_active(),
         "connection_id": WORKSPACE_CONNECTION_ID,

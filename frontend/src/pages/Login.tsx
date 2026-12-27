@@ -8,6 +8,7 @@ import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle }
 import { Label } from '@/components/ui/label';
 import { Alert, AlertDescription } from '@/components/ui/alert';
 import { ShieldCheck, User as UserIcon, Lock, ArrowRight, ArrowLeft, Loader2, Crown } from 'lucide-react';
+import { SentrixLogo } from '@/components/icons/SentrixLogo';
 
 type LoginApiResponse = {
     access_token: string;
@@ -77,9 +78,12 @@ const Login: React.FC = () => {
             <div className="absolute top-1/4 left-1/4 w-48 h-48 bg-teal-200/35 rounded-full blur-3xl -z-10" />
 
             <div className="w-full max-w-md relative z-10">
-                <div className="mb-10 text-center scale-105 transition-transform duration-500">
-                    <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight mb-2">Data Sentinel</h1>
-                    <p className="text-slate-500 font-medium text-sm">Data Quality &amp; Observability Platform</p>
+                <div className="mb-8 text-center transition-transform duration-500">
+                    <div className="flex justify-center mb-3">
+                        <SentrixLogo className="h-14 w-14 shadow-lg shadow-sky-500/20" />
+                    </div>
+                    <h1 className="text-4xl font-extrabold text-slate-900 tracking-tight mb-2">SentrixDQ</h1>
+                    <p className="text-slate-500 font-medium text-sm">Databricks-Native Data Quality &amp; Observability</p>
                 </div>
 
                 <Card className="rounded-3xl border-slate-200/80 bg-white/90 backdrop-blur-xl shadow-[0_24px_60px_-15px_rgba(15,23,42,0.12)] overflow-hidden">

@@ -279,10 +279,24 @@ async def run_rule_on_table(
         max_rows=manual_limit
     )
 
+    from app.services.execution.concurrency_control import ConcurrencyLimitExceeded, get_concurrency_controller
+
+    def _run_with_concurrency():
+        with get_concurrency_controller().execution_slot(datasource.value, table_name):
+            return run_table_checks(req)
+
     try:
         # Wait for execution using anyio.to_thread.run_sync to avoid blocking the event loop.
         # This allows other concurrent requests to be handled while the rule is running.
-        results = await anyio.to_thread.run_sync(run_table_checks, req)
+        results = await anyio.to_thread.run_sync(_run_with_concurrency)
+    except ConcurrencyLimitExceeded as exc:
+        raise HTTPException(
+            status_code=429,
+            detail=str(exc),
+            headers={"Retry-After": str(exc.retry_after_seconds)},
+        )
+
+    try:
 
         # Return immediately when DQ_ASYNC_POST_RUN=true; otherwise persist inline.
         if getattr(get_settings(), "dq_async_post_run", True):
@@ -318,7 +332,7 @@ async def run_rule_on_table(
                 "success": rr.status == RuleStatus.PASS,
                 "expectation": body.rule_id,
                 "status": rr.status.value,
-                "error": (rr.details or {}).get("error") if rr.status == RuleStatus.ERROR else None,
+                "error": (rr.details or {}).get("error") if rr.status in (RuleStatus.ERROR, RuleStatus.SKIPPED) else None,
                 "execution_ts": results.execution_ts.strftime("%Y-%m-%dT%H:%M:%SZ"),
                 "explanation": rr.explanation,
                 "total_count": total,

@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+from datetime import datetime, timezone
 import json
 import logging
+import re
 from typing import Any, Literal
 
 from fastapi import APIRouter, BackgroundTasks, Depends, HTTPException, Query
@@ -21,6 +23,7 @@ from app.services.config_store import (
     parse_config_text,
     replace_rule,
     save_table_config,
+    set_rule_lifecycle,
     toggle_rule,
     upsert_rule,
     validate_table_config,
@@ -119,16 +122,93 @@ class RunRuleRequest(BaseModel):
     sample_size: int = Field(default=100, ge=10, le=10000)
 
 
+_SQL_MUTATING_RE = re.compile(
+    r"\b(DROP|DELETE|TRUNCATE|INSERT|UPDATE|ALTER|CREATE|MERGE|GRANT|REVOKE|CALL)\b",
+    re.IGNORECASE,
+)
+_REF_TABLE_IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-`\"]*$")
+
+
+def _strip_sql_literals_and_comments(sql_text: str) -> str:
+    cleaned = re.sub(r"/\*.*?\*/", " ", sql_text, flags=re.DOTALL)
+    cleaned = re.sub(r"--[^\n]*", " ", cleaned)
+    cleaned = re.sub(r"'(?:''|[^'])*'", "''", cleaned)
+    return cleaned
+
+
+def _validate_rule_semantics(
+    expectation: str,
+    kwargs: dict[str, Any],
+    errors: list[str],
+    warnings: list[str],
+) -> None:
+    """Validate parameter semantics, read-only SQL safety, range bounds, and regex syntax."""
+    if "mostly" in kwargs and kwargs["mostly"] is not None:
+        try:
+            mostly_val = float(kwargs["mostly"])
+            if not (0.0 <= mostly_val <= 1.0):
+                errors.append("'mostly' must be between 0.0 and 1.0.")
+        except (TypeError, ValueError):
+            errors.append("'mostly' must be a numeric value between 0.0 and 1.0.")
+
+    min_v = kwargs.get("min_value")
+    max_v = kwargs.get("max_value")
+    if isinstance(min_v, (int, float)) and isinstance(max_v, (int, float)):
+        if float(min_v) > float(max_v):
+            errors.append(f"Invalid range bounds: min_value ({min_v}) cannot exceed max_value ({max_v}).")
+    if "proportion" in expectation.lower():
+        for bound_key in ("min_value", "max_value"):
+            val = kwargs.get(bound_key)
+            if isinstance(val, (int, float)) and not (0.0 <= float(val) <= 1.0):
+                errors.append(f"'{bound_key}' for proportion checks must be between 0.0 and 1.0.")
+
+    regex_pat = kwargs.get("regex")
+    if isinstance(regex_pat, str) and regex_pat:
+        try:
+            re.compile(regex_pat)
+        except re.error as exc:
+            errors.append(f"Invalid regular expression in 'regex': {exc}")
+    regex_list = kwargs.get("regex_list")
+    if isinstance(regex_list, list):
+        for idx, pat in enumerate(regex_list):
+            if isinstance(pat, str):
+                try:
+                    re.compile(pat)
+                except re.error as exc:
+                    errors.append(f"Invalid regex at regex_list[{idx}]: {exc}")
+
+    for ref_key in ("reference_table", "ref_table"):
+        ref_val = kwargs.get(ref_key)
+        if ref_val is not None and str(ref_val).strip():
+            if not _REF_TABLE_IDENT_RE.match(str(ref_val).strip()):
+                errors.append(f"Invalid {ref_key} identifier: {ref_val!r}")
+
+    if expectation in {"UnexpectedRowsExpectation", "QueryExpectations"}:
+        sql_field = "unexpected_rows_query" if expectation == "UnexpectedRowsExpectation" else "sql"
+        raw_sql = kwargs.get(sql_field) or kwargs.get("sql") or kwargs.get("unexpected_rows_query")
+        if not isinstance(raw_sql, str) or not raw_sql.strip():
+            errors.append(f"Custom SQL rule '{expectation}' requires non-empty '{sql_field}'.")
+        else:
+            stripped = _strip_sql_literals_and_comments(raw_sql).strip()
+            semi_parts = [p.strip() for p in stripped.split(";") if p.strip()]
+            if len(semi_parts) > 1:
+                errors.append("Custom SQL rules must contain a single read-only SQL statement.")
+            if _SQL_MUTATING_RE.search(stripped):
+                errors.append("Custom SQL rules must be read-only (DDL/DML keywords are not allowed).")
+            if raw_sql.count("{{") != raw_sql.count("}}"):
+                errors.append("Unbalanced dynamic parameter placeholders ('{{...}}') in SQL.")
+
+
 @router.post("/validate-rule")
 def validate_rule(body: ValidateRuleRequest, current_user: User = Depends(get_current_user)) -> dict[str, Any]:
     """
-    Validate a rule configuration against Great Expectations.
+    Validate a rule configuration against Great Expectations and SentrixDQ native rules.
     
     This checks:
-    - The expectation exists in Great Expectations
+    - The expectation exists in Great Expectations or SentrixDQ native/extended registries
     - Required parameters are present
-    - Parameter types are valid
-    - The expectation can be constructed (without executing)
+    - Parameter semantics, read-only SQL safety, range bounds, and regex syntax are valid
+    - GE expectation construction succeeds (without executing against data)
     
     Returns validation result with detailed errors if invalid.
     """
@@ -160,18 +240,25 @@ def validate_rule(body: ValidateRuleRequest, current_user: User = Depends(get_cu
         return result
     
     # 1. Resolve schema from our registry
+    from app.services.execution.extended_sql_checks import EXTENDED_NATIVE_SQL_EXPECTATIONS
     from app.services.rule_registry import get_expectation_schema
+
     rule_schema = get_expectation_schema(expectation)
     
-    # Check if expectation exists either in GE or our handcrafted list
+    # Check if expectation exists either in GE or our handcrafted / native extended list
     impl = None
+    is_handcrafted = expectation in {
+        "UnexpectedRowsExpectation",
+        "QueryExpectations",
+        "expect_multi_source_query_results_to_match_comparison",
+        *EXTENDED_NATIVE_SQL_EXPECTATIONS,
+    }
     try:
         from great_expectations.expectations.registry import get_expectation_impl  # type: ignore
         impl = get_expectation_impl(expectation)
     except Exception as e:
-        # Handcrafted rules don't need to be in GE registry for validation
-        is_handcrafted = expectation in {"UnexpectedRowsExpectation", "QueryExpectations", "expect_multi_source_query_results_to_match_comparison"}
-        if not is_handcrafted:
+        # Handcrafted and native extended SQL rules don't need to be in GE registry for validation
+        if not is_handcrafted and not rule_schema.get("ok"):
             result["errors"].append(f"Expectation '{expectation}' not found in Great Expectations: {e}")
             return result
 
@@ -204,6 +291,9 @@ def validate_rule(body: ValidateRuleRequest, current_user: User = Depends(get_cu
         optional_keys.update(internal_params)
     
     required_keys = {k for k in required_field_names if k not in internal_params and k not in defaults}
+    if expectation in {"UnexpectedRowsExpectation", "QueryExpectations"} and "datasource" in required_keys:
+        required_keys.discard("datasource")
+        optional_keys.add("datasource")
     
     # Check for required parameters
     missing_required = [k for k in required_keys if k not in kwargs]
@@ -221,20 +311,38 @@ def validate_rule(body: ValidateRuleRequest, current_user: User = Depends(get_cu
     if unknown_keys:
         result["warnings"].append(f"Unknown parameters (may be ignored): {', '.join(unknown_keys)}")
 
-    # Stop here for handcrafted rules as they don't use standard GE instantiation
+    _validate_rule_semantics(expectation, kwargs, result["errors"], result["warnings"])
+
+    # Stop here for handcrafted / extended native SQL rules as they don't use standard GE instantiation
     if not impl:
         if not result["errors"]:
             result["valid"] = True
             result["details"] = {
                 "handcrafted": True,
+                "native_sql_extended": expectation in EXTENDED_NATIVE_SQL_EXPECTATIONS,
                 "expectation": expectation,
                 "provided_keys": list(kwargs.keys()),
             }
         return result
     
     # Try to validate parameter types by checking if expectation can be instantiated
-    # We'll create a minimal test dataset to validate the expectation structure
+    # We'll create a minimal test dataset to validate the expectation structure (legacy GE <1.0 PandasDataset if present)
     try:
+        import importlib.util
+
+        if importlib.util.find_spec("great_expectations.dataset") is None:
+            if not result["errors"]:
+                result["valid"] = True
+                result["details"] = {
+                    "expectation_impl": getattr(impl, "__name__", str(impl)),
+                    "required_keys": list(required_keys),
+                    "optional_keys": list(optional_keys),
+                    "provided_keys": list(kwargs.keys()),
+                    "note": "Schema and parameter validation passed (GE v1.x structural mode).",
+                    "rule_registry_ok": rule_schema.get("ok", False),
+                }
+            return result
+
         # Create a simple test dataset (pandas DataFrame with dummy data)
         import pandas as pd
         from great_expectations.dataset import PandasDataset  # type: ignore
@@ -282,7 +390,7 @@ def validate_rule(body: ValidateRuleRequest, current_user: User = Depends(get_cu
             # If we got here, the expectation call succeeded
             # Check if result is valid GE format
             if isinstance(ge_result, dict):
-                result["valid"] = True
+                result["valid"] = len(result["errors"]) == 0
                 result["details"] = {
                     "expectation_impl": getattr(impl, "__name__", str(impl)),
                     "required_keys": list(required_keys),
@@ -1139,6 +1247,12 @@ class ToggleRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     enabled: bool
+
+
+class LifecycleRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    lifecycle_status: Literal["DRAFT", "ACTIVE", "DISABLED", "DEPRECATED"]
 
 
 def _clean_schema_error(detail: str) -> dict[str, Any]:
@@ -3127,8 +3241,11 @@ def add_rule(
             )
 
 
-    # Set owner
+    # Set owner & initial version/audit fields
     rule.created_by = current_user.username
+    rule.version = max(1, int(getattr(rule, "version", 1) or 1))
+    rule.updated_at = datetime.now(timezone.utc).isoformat()
+    rule.updated_by = current_user.username
 
     from app.services.rule_identity_service import assign_rule_identity, collect_all_rule_ids_in_env
 
@@ -3233,17 +3350,19 @@ def update_rule(
                 detail="Permission denied: you cannot modify this rule.",
             )
 
-    # Preserve original author for shared table governance metadata
+    # Preserve original author for shared table governance metadata; track modifier
     if orig and orig.created_by:
         rule.created_by = orig.created_by
     elif not rule.created_by:
         rule.created_by = current_user.username
+    rule.updated_by = current_user.username
 
     try:
         new_cfg = replace_rule(cfg, rule_id, rule)
         if connection_id:
             new_cfg.connection_id = connection_id
-            
+        updated_rule = next((r for r in new_cfg.rules if r.rule_id == rule_id), rule)
+
         get_config_store().upsert_table_config(
             env,
             datasource.value,
@@ -3253,7 +3372,7 @@ def update_rule(
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store updated config.", "error": str(e)})
-    return {"status": "success", "rule": rule.model_dump(mode="json")}
+    return {"status": "success", "rule": updated_rule.model_dump(mode="json")}
 
 
 @router.patch("/{datasource}/{table_name}/rules/{rule_id}/toggle")
@@ -3276,6 +3395,8 @@ def toggle_rule_enabled(
     )
     env = get_settings().environment.value
     item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
+    if not item or not isinstance(item.get("config_json"), dict):
+        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=None)
     if not item or not isinstance(item.get("config_json"), dict):
         raise HTTPException(status_code=404, detail="Config not found.")
     cfg = validate_table_config(item["config_json"])
@@ -3323,7 +3444,93 @@ def toggle_rule_enabled(
         )
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store updated config.", "error": str(e)})
-    return {"status": "success", "rule_id": rule_id, "enabled": body.enabled}
+    toggled = next((r for r in new_cfg.rules if r.rule_id == rule_id), None)
+    return {
+        "status": "success",
+        "rule_id": rule_id,
+        "enabled": body.enabled,
+        "version": toggled.version if toggled else None,
+    }
+
+
+@router.patch("/{datasource}/{table_name}/rules/{rule_id}/lifecycle")
+def set_rule_lifecycle_status(
+    datasource: DatasourceType,
+    table_name: str,
+    rule_id: str,
+    body: LifecycleRequest,
+    connection_id: str | None = Query(None),
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Update a rule's lifecycle status (DRAFT, ACTIVE, DISABLED, DEPRECATED) and bump its version."""
+    connection_id = _normalize_connection_id(connection_id)
+    from app.services.audit_service import audit_service
+
+    audit_service.log_config_change(
+        user=current_user,
+        action="UPDATE_RULE_LIFECYCLE",
+        resource_type="DQ_RULE",
+        resource_id=rule_id,
+        details={"lifecycle_status": body.lifecycle_status, "table": table_name},
+    )
+    env = get_settings().environment.value
+    item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
+    if not item or not isinstance(item.get("config_json"), dict):
+        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=None)
+    if not item or not isinstance(item.get("config_json"), dict):
+        raise HTTPException(status_code=404, detail="Config not found.")
+    cfg = validate_table_config(item["config_json"])
+
+    if not RbacScopeService.is_super_admin(current_user):
+        connection_name = None
+        if cfg.connection_id:
+            conn = get_connections_store().get_connection(datasource.value, cfg.connection_id)
+            connection_name = conn.get("connection_name") if conn else None
+        if not RbacScopeService.table_allowed(
+            current_user,
+            datasource.value,
+            cfg.connection_id,
+            connection_name,
+            table_name,
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Access to {datasource.value} table '{table_name}' is not allowed for your account.",
+            )
+        orig = next((r for r in cfg.rules if r.rule_id == rule_id), None)
+        if orig and not RbacScopeService.dq_rule_mutation_allowed(current_user, orig.created_by):
+            raise HTTPException(
+                status_code=403,
+                detail="Permission denied: you cannot modify this rule.",
+            )
+
+    try:
+        new_cfg = set_rule_lifecycle(
+            cfg,
+            rule_id,
+            body.lifecycle_status,
+            updated_by=current_user.username,
+        )
+    except KeyError as e:
+        raise HTTPException(status_code=404, detail=str(e))
+    try:
+        get_config_store().upsert_table_config(
+            env,
+            datasource.value,
+            table_name,
+            new_cfg.model_dump(mode="json"),
+            rule_ids_to_sync=[rule_id],
+        )
+    except Exception as e:
+        raise HTTPException(status_code=500, detail={"message": "Failed to store updated config.", "error": str(e)})
+    updated = next((r for r in new_cfg.rules if r.rule_id == rule_id), None)
+    return {
+        "status": "success",
+        "rule": updated.model_dump(mode="json") if updated else None,
+        "rule_id": rule_id,
+        "lifecycle_status": body.lifecycle_status,
+        "version": updated.version if updated else None,
+    }
 
 
 @router.delete("/{datasource}/{table_name}/rules/{rule_id}")
@@ -3345,6 +3552,8 @@ def remove_rule(
     )
     env = get_settings().environment.value
     item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
+    if not item or not isinstance(item.get("config_json"), dict):
+        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=None)
     if not item or not isinstance(item.get("config_json"), dict):
         raise HTTPException(status_code=404, detail="Config not found.")
     cfg = validate_table_config(item["config_json"])

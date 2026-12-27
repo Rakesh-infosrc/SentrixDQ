@@ -199,10 +199,21 @@ def upsert_rule(cfg: TableConfig, rule: RuleConfig) -> TableConfig:
 def replace_rule(cfg: TableConfig, rule_id: str, rule: RuleConfig) -> TableConfig:
     if rule_id != rule.rule_id:
         raise ValueError("rule_id in path must match rule_id in body.")
-    found = any(r.rule_id == rule_id for r in cfg.rules)
-    if not found:
+    orig = next((r for r in cfg.rules if r.rule_id == rule_id), None)
+    if not orig:
         raise KeyError(f"Rule '{rule_id}' not found.")
-    return upsert_rule(cfg, rule)
+    from datetime import datetime, timezone
+
+    prev_version = max(1, int(getattr(orig, "version", 1) or 1))
+    req_version = int(getattr(rule, "version", 1) or 1)
+    next_version = req_version if req_version > prev_version else prev_version + 1
+    stamped = rule.model_copy(
+        update={
+            "version": next_version,
+            "updated_at": rule.updated_at or datetime.now(timezone.utc).isoformat(),
+        }
+    )
+    return upsert_rule(cfg, stamped)
 
 
 def delete_rule(cfg: TableConfig, rule_id: str) -> TableConfig:
@@ -214,11 +225,23 @@ def delete_rule(cfg: TableConfig, rule_id: str) -> TableConfig:
 
 
 def toggle_rule(cfg: TableConfig, rule_id: str, enabled: bool) -> TableConfig:
+    from datetime import datetime, timezone
+
     updated = False
     new_rules: list[RuleConfig] = []
+    now_iso = datetime.now(timezone.utc).isoformat()
     for r in cfg.rules:
         if r.rule_id == rule_id:
-            new_rules.append(r.model_copy(update={"enabled": enabled}))
+            prev_ver = max(1, int(getattr(r, "version", 1) or 1))
+            new_rules.append(
+                r.model_copy(
+                    update={
+                        "enabled": enabled,
+                        "version": prev_ver + 1,
+                        "updated_at": now_iso,
+                    }
+                )
+            )
             updated = True
         else:
             new_rules.append(r)
@@ -231,13 +254,30 @@ def set_rule_lifecycle(
     cfg: TableConfig,
     rule_id: str,
     lifecycle_status: Literal["DRAFT", "ACTIVE", "DISABLED", "DEPRECATED"],
+    *,
+    updated_by: str | None = None,
 ) -> TableConfig:
-    """Set lifecycle_status for a rule (e.g. promote DRAFT -> ACTIVE or demote to DISABLED)."""
+    """Set lifecycle_status for a rule (e.g. promote DRAFT -> ACTIVE or demote to DISABLED/DEPRECATED)."""
+    from datetime import datetime, timezone
+
     updated = False
     new_rules: list[RuleConfig] = []
+    now_iso = datetime.now(timezone.utc).isoformat()
     for r in cfg.rules:
         if r.rule_id == rule_id:
-            new_rules.append(r.model_copy(update={"lifecycle_status": lifecycle_status}))
+            prev_ver = max(1, int(getattr(r, "version", 1) or 1))
+            patch_fields: dict[str, Any] = {
+                "lifecycle_status": lifecycle_status,
+                "version": prev_ver + 1,
+                "updated_at": now_iso,
+            }
+            if updated_by:
+                patch_fields["updated_by"] = updated_by
+            if lifecycle_status == "ACTIVE":
+                patch_fields["enabled"] = True
+            elif lifecycle_status in ("DISABLED", "DEPRECATED"):
+                patch_fields["enabled"] = False
+            new_rules.append(r.model_copy(update=patch_fields))
             updated = True
         else:
             new_rules.append(r)

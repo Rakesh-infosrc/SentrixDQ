@@ -68,7 +68,31 @@ class DatabricksDeltaStore:
         self.schema = schema
         self.table = table
         self.key_column = key_column
-        self.client = client or DatabricksSqlClient()
+        if client is not None:
+            self.client = client
+        else:
+            sp_client = None
+            try:
+                from app.services.databricks.workspace_identity import (
+                    is_workspace_identity_active,
+                    resolve_sql_credentials,
+                )
+
+                if is_workspace_identity_active():
+                    creds = resolve_sql_credentials(prefer_user=False)
+                    sp_client = DatabricksSqlClient(
+                        server_hostname=str(creds["server_hostname"]),
+                        http_path=str(creds["http_path"]),
+                        access_token=str(creds["access_token"]),
+                    )
+            except Exception:
+                sp_client = None
+            self.client = sp_client or DatabricksSqlClient()
+
+    def _ensure(self) -> None:
+        from app.providers.databricks.ddl import ensure_table
+
+        ensure_table(self.client, self.catalog, self.schema, self.table)
 
     @property
     def fqn(self) -> str:
@@ -78,6 +102,7 @@ class DatabricksDeltaStore:
         return "document_json"
 
     def get(self, doc_id: str) -> dict[str, Any] | None:
+        self._ensure()
         row = self.client.fetch_one(
             f"SELECT {quote_identifier(self._document_column())} FROM {self.fqn} "
             f"WHERE {quote_identifier(self.key_column)} = ? LIMIT 1",
@@ -94,12 +119,14 @@ class DatabricksDeltaStore:
         *,
         typed_values: dict[str, Any] | None = None,
     ) -> None:
+        self._ensure()
         values = dict(typed_values or {})
         values[self.key_column] = doc_id
         values[self._document_column()] = dumps_json(document)
         self.client.merge_row(self.fqn, self.key_column, values)
 
     def delete(self, doc_id: str) -> bool:
+        self._ensure()
         existed = self.get(doc_id) is not None
         self.client.execute(
             f"DELETE FROM {self.fqn} WHERE {quote_identifier(self.key_column)} = ?",
@@ -113,6 +140,7 @@ class DatabricksDeltaStore:
         filters: dict[str, Any] | None = None,
         limit: int | None = None,
     ) -> list[dict[str, Any]]:
+        self._ensure()
         where: list[str] = []
         params: list[Any] = []
         for col, value in (filters or {}).items():
@@ -129,6 +157,7 @@ class DatabricksDeltaStore:
         return [loads_json(row.get(self._document_column())) for row in rows]
 
     def stream(self) -> list[tuple[str, dict[str, Any]]]:
+        self._ensure()
         rows = self.client.fetch_all(
             f"SELECT {quote_identifier(self.key_column)}, {quote_identifier(self._document_column())} "
             f"FROM {self.fqn}"
@@ -147,6 +176,7 @@ class DatabricksDeltaStore:
         *,
         limit: int = 10,
     ) -> list[tuple[str, dict[str, Any]]]:
+        self._ensure()
         rows = self.client.fetch_all(
             f"SELECT {quote_identifier(self.key_column)}, {quote_identifier(self._document_column())} "
             f"FROM {self.fqn} WHERE {quote_identifier(field)} >= ? LIMIT {max(1, int(limit))}",

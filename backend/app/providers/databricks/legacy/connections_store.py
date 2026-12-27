@@ -354,9 +354,13 @@ def update_connection(
 def delete_connection(datasource: str, connection_id: str) -> bool:
     doc = _get_raw_doc(connection_id)
     catalog = str((doc or {}).get("catalog_name") or "") or catalog_for_connection(connection_id)
-    if catalog:
-        from app.providers.databricks.control_plane_store import delete_row, sql_client_for_connection
+    from app.providers.databricks.control_plane_store import delete_row, platform_catalog, sql_client_for_connection
 
+    if (
+        catalog
+        and catalog != (platform_catalog() or "")
+        and str((doc or {}).get("catalog_scan_status") or "") == "provisioned"
+    ):
         client = sql_client_for_connection(connection_id)
         if client:
             try:
@@ -455,13 +459,35 @@ def get_scope(datasource: str, connection_id: str) -> dict[str, Any] | None:
 
 
 def set_active_connection(datasource: str, environment: str, connection_id: str | None) -> None:
+    target_env = environment
+    if connection_id:
+        target_doc = _get_raw_doc(connection_id)
+        if target_doc and target_doc.get("environment"):
+            target_env = str(target_doc["environment"])
     for doc in list_connections(datasource):
-        raw = _get_raw_doc(str(doc.get("id") or "")) or doc
-        if raw.get("environment") != environment:
+        cid = str(doc.get("id") or "")
+        raw = _get_raw_doc(cid) or doc
+        if connection_id and raw.get("environment") != target_env and cid != connection_id:
             continue
-        raw["is_active"] = raw.get("id") == connection_id
+        if not connection_id and raw.get("environment") != environment:
+            continue
+        desired = cid == connection_id
+        if bool(raw.get("is_active")) == desired:
+            continue
+        raw["is_active"] = desired
         raw["updated_at"] = _now()
         _persist_doc(raw)
+
+
+def deactivate_connection_by_id(datasource: str, connection_id: str) -> dict[str, Any] | None:
+    raw = _get_raw_doc(connection_id)
+    if not raw or str(raw.get("datasource") or "").lower() != datasource.lower():
+        return None
+    if raw.get("is_active"):
+        raw["is_active"] = False
+        raw["updated_at"] = _now()
+        return _persist_doc(raw)
+    return _parse_doc(raw)
 
 
 def update_inventory_count(datasource: str, connection_id: str, count: int) -> None:
@@ -491,7 +517,12 @@ def update_catalog_metadata(
 
 
 def get_active_connection_id(datasource: str, environment: str) -> str | None:
+    fallback_id: str | None = None
     for conn in list_connections(datasource):
-        if conn.get("environment") == environment and conn.get("is_active"):
-            return str(conn.get("id") or "") or None
-    return None
+        if conn.get("is_active"):
+            cid = str(conn.get("id") or "") or None
+            if conn.get("environment") == environment:
+                return cid
+            if fallback_id is None:
+                fallback_id = cid
+    return fallback_id

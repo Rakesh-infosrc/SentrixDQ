@@ -56,6 +56,8 @@ export interface ColumnMetadata {
   is_cluster?: boolean;
 }
 
+export type RuleLifecycleStatus = "DRAFT" | "ACTIVE" | "DISABLED" | "DEPRECATED";
+
 export interface RuleEditorInitial {
   id?: string;
   category?: GreatExpectationsCategory;
@@ -65,6 +67,8 @@ export interface RuleEditorInitial {
   weight?: number;
   scan_limit?: number | null;
   enabled?: boolean;
+  lifecycle_status?: RuleLifecycleStatus;
+  version?: number;
 }
 
 export interface RuleEditorResult {
@@ -76,6 +80,7 @@ export interface RuleEditorResult {
   weight: number;
   scan_limit: number | null;
   enabled: boolean;
+  lifecycle_status?: RuleLifecycleStatus;
 }
 
 function stableId(prefix = "R") {
@@ -130,6 +135,7 @@ function buildSchema(ruleDef: GreatExpectationsRuleDef | undefined) {
     weight: z.coerce.number().min(0).max(100),
     scan_limit: z.coerce.number().nullable().optional(),
     enabled: z.boolean(),
+    lifecycle_status: z.enum(["DRAFT", "ACTIVE", "DISABLED", "DEPRECATED"]).optional(),
     rule_id: z.string().min(1, "Required"),
   });
 
@@ -1096,6 +1102,7 @@ export function RuleEditorModal({
       weight: initial?.weight ?? 1,
       scan_limit: initial?.scan_limit ?? null,
       enabled: initial?.enabled ?? true,
+      lifecycle_status: (initial?.lifecycle_status ?? "ACTIVE") as any,
     } as any,
   });
 
@@ -1131,6 +1138,7 @@ export function RuleEditorModal({
       weight: initial?.weight ?? 1,
       scan_limit: initial?.scan_limit ?? null,
       enabled: initial?.enabled ?? true,
+      lifecycle_status: (initial?.lifecycle_status ?? "ACTIVE") as any,
     } as any);
     setAdvancedOpen(false);
   }, [open, mode, initial?.id, initial?.ruleId, initial?.category, initialTab]);
@@ -1143,7 +1151,14 @@ export function RuleEditorModal({
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-w-5xl max-h-[90vh] overflow-hidden flex flex-col">
         <DialogHeader className="pb-2">
-          <DialogTitle>{title}</DialogTitle>
+          <div className="flex items-center gap-2">
+            <DialogTitle>{title}</DialogTitle>
+            {mode === "edit" && initial?.version ? (
+              <Badge variant="outline" className="font-mono text-[10px]">
+                v{initial.version}
+              </Badge>
+            ) : null}
+          </div>
           <DialogDescription>{description}</DialogDescription>
         </DialogHeader>
 
@@ -1187,6 +1202,7 @@ export function RuleEditorModal({
                       weight: values.weight,
                       scan_limit: values.scan_limit ?? null,
                       enabled: values.enabled,
+                      lifecycle_status: (values.lifecycle_status ?? "ACTIVE") as RuleLifecycleStatus,
                     });
                     onOpenChange(false);
                   },
@@ -1387,7 +1403,7 @@ export function RuleEditorModal({
                 )}
 
                 <div className="mt-1 rounded-md border bg-card p-3">
-                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+                  <div className="grid grid-cols-1 gap-3 lg:grid-cols-4">
                     <FormField
                       name="severity"
                       render={({ field }) => (
@@ -1422,6 +1438,28 @@ export function RuleEditorModal({
                       )}
                     />
                     <FormField
+                      name="lifecycle_status"
+                      render={({ field }) => (
+                        <FormItem>
+                          <FormLabel>Lifecycle</FormLabel>
+                          <FormControl>
+                            <Select value={field.value ?? "ACTIVE"} onValueChange={field.onChange}>
+                              <SelectTrigger>
+                                <SelectValue placeholder="Lifecycle" />
+                              </SelectTrigger>
+                              <SelectContent>
+                                <SelectItem value="ACTIVE">Active</SelectItem>
+                                <SelectItem value="DRAFT">Draft</SelectItem>
+                                <SelectItem value="DISABLED">Disabled</SelectItem>
+                                <SelectItem value="DEPRECATED">Deprecated</SelectItem>
+                              </SelectContent>
+                            </Select>
+                          </FormControl>
+                          <FormMessage />
+                        </FormItem>
+                      )}
+                    />
+                    <FormField
                       name="enabled"
                       render={({ field }) => (
                         <FormItem>
@@ -1439,7 +1477,7 @@ export function RuleEditorModal({
                     <FormField
                       name="scan_limit"
                       render={({ field }) => (
-                        <FormItem className="lg:col-span-3 pb-1">
+                        <FormItem className="lg:col-span-4 pb-1">
                           <FormLabel className="flex items-center justify-between">
                             <span>Scan Limit (Max Rows)</span>
                             <span className="text-[10px] text-muted-foreground font-normal normal-case">Optional: Use for large tables to avoid timeouts</span>

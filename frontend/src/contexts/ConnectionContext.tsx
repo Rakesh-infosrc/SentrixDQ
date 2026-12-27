@@ -20,7 +20,7 @@ type ConnectionContextValue = {
   /** True when re-fetching connections while stale/cached data is already shown. */
   isRefreshing: boolean;
   isError: boolean;
-  refreshConnections: () => Promise<void>;
+  refreshConnections: (datasource?: Datasource) => Promise<void>;
   selectedTable: string | null;
   setSelectedTable: (table: string | null) => void;
   selectedDs: string | null;
@@ -93,17 +93,17 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
   const [selectedTable, setSTable] = React.useState<string | null>(() => localStorage.getItem(TABLE_STORAGE_KEY));
   const [selectedDs, setSDs] = React.useState<string | null>(() => localStorage.getItem(DS_STORAGE_KEY));
 
-  const setSelectedTable = (table: string | null) => {
+  const setSelectedTable = React.useCallback((table: string | null) => {
     setSTable(table);
     if (table) localStorage.setItem(TABLE_STORAGE_KEY, table);
     else localStorage.removeItem(TABLE_STORAGE_KEY);
-  };
+  }, []);
 
-  const setSelectedDs = (ds: string | null) => {
+  const setSelectedDs = React.useCallback((ds: string | null) => {
     setSDs(ds);
     if (ds) localStorage.setItem(DS_STORAGE_KEY, ds);
     else localStorage.removeItem(DS_STORAGE_KEY);
-  };
+  }, []);
 
   const connectionQueries = useQueries({
     queries: INTEGRATION_DATASOURCES.map(ds => ({
@@ -199,15 +199,16 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
       if (changed) saveToStorage(next);
       return changed ? next : prev;
     });
-  }, [isLoading, hasAnyConnectionRows, token, connections]);
+  }, [isLoading, hasAnyConnectionRows, skipLocalAuth, token, connections]);
 
-  const refreshConnections = async () => {
+  const refreshConnections = React.useCallback(async (datasource?: Datasource) => {
+    const targets = datasource ? [datasource] : INTEGRATION_DATASOURCES;
     await Promise.all(
-      INTEGRATION_DATASOURCES.map(ds =>
+      targets.map(ds =>
         queryClient.invalidateQueries({ queryKey: ["integrations-connections", ds] })
       )
     );
-  };
+  }, [queryClient]);
 
   const setActiveConnectionId = React.useCallback((datasource: Datasource, connectionId: string | null) => {
     setState((prev) => {
@@ -249,7 +250,7 @@ export function ConnectionProvider({ children }: { children: React.ReactNode }) 
       selectedDs,
       setSelectedDs
     }),
-    [activeConnectionId, setActiveConnectionId, toggleConnectionId, connections, isLoading, isRefreshing, isError, refreshConnections, selectedTable, selectedDs]
+    [activeConnectionId, setActiveConnectionId, toggleConnectionId, connections, isLoading, isRefreshing, isError, refreshConnections, selectedTable, setSelectedTable, selectedDs, setSelectedDs]
   );
 
 

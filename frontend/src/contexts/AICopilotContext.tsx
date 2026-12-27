@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useCallback } from 'react';
+import React, { createContext, useContext, useState, useCallback, useMemo } from 'react';
 import { toast } from 'sonner';
 
 export type CopilotIntent = 'RCA' | 'IMPACT_ANALYSIS' | 'OWNERSHIP_LOOKUP' | 'GOVERNANCE_ADVICE' | 'SLA_ANALYSIS' | 'GENERAL_QUERY';
@@ -120,10 +120,15 @@ export const AICopilotProvider: React.FC<{ children: React.ReactNode }> = ({ chi
     }
   }, [messages]);
 
-  const clearHistory = () => setMessages([]);
+  const clearHistory = useCallback(() => setMessages([]), []);
+
+  const value = useMemo(
+    () => ({ messages, isLoading, isOpen, setIsOpen, sendMessage, sendFeedback, clearHistory }),
+    [messages, isLoading, isOpen, sendMessage, sendFeedback, clearHistory],
+  );
 
   return (
-    <AICopilotContext.Provider value={{ messages, isLoading, isOpen, setIsOpen, sendMessage, sendFeedback, clearHistory }}>
+    <AICopilotContext.Provider value={value}>
       {children}
     </AICopilotContext.Provider>
   );

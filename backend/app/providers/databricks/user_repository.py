@@ -185,7 +185,18 @@ class DatabricksUserRepository:
         if password:
             clean_updates["password_hash"] = AuthService.hash_password(str(password))
         doc.update(clean_updates)
-        self.create_user(User(**{**doc, **self.get_user_scope_full(user_id)}), self.get_user_scope(user_id))
+        scope = self.get_user_scope_full(user_id)
+        merged_ds = clean_updates.get("allowed_datasources", scope.get("allowed_datasources", []))
+        merged_conn = clean_updates.get("allowed_connections", scope.get("allowed_connections", []))
+        merged_tbl = clean_updates.get("allowed_tables", scope.get("allowed_tables", []))
+        merged_dash = clean_updates.get("allowed_dashboards", scope.get("allowed_dashboards", []))
+        self.create_user(
+            User(**{**doc, "allowed_datasources": merged_ds, "allowed_connections": merged_conn, "allowed_tables": merged_tbl, "allowed_dashboards": merged_dash}),
+            list(merged_ds),
+            allowed_connections=list(merged_conn),
+            allowed_tables=list(merged_tbl),
+            allowed_dashboards=list(merged_dash),
+        )
 
     def add_assigned_application(self, user_id: str, app_id: str) -> None:
         self._mutate_list(user_id, "assigned_application_ids", app_id, add=True)
@@ -219,6 +230,31 @@ class DatabricksUserRepository:
             # Audit persistence uses the platform bootstrap catalog; do not block API calls
             # when global DATABRICKS_* env vars are unset (connection-scoped credentials only).
             logger.warning("[databricks-users] audit log write skipped: %s", exc)
+
+    def list_audit_logs(
+        self,
+        *,
+        limit: int = 100,
+        username: str | None = None,
+        action: str | None = None,
+        object_type: str | None = None,
+    ) -> list[dict[str, Any]]:
+        try:
+            docs = self._audit.list()
+        except Exception as exc:
+            logger.warning("[databricks-users] audit log read failed: %s", exc)
+            return []
+        out: list[dict[str, Any]] = []
+        for doc in docs:
+            if username and str(doc.get("username") or "").casefold() != username.casefold():
+                continue
+            if action and str(doc.get("action") or "").upper() != action.upper():
+                continue
+            if object_type and str(doc.get("object_type") or "").upper() != object_type.upper():
+                continue
+            out.append(doc)
+        out.sort(key=lambda d: str(d.get("timestamp") or d.get("event_timestamp") or ""), reverse=True)
+        return out[:limit]
 
     def create_session(self, session: SessionRecord) -> None:
         doc = _model_doc(session)

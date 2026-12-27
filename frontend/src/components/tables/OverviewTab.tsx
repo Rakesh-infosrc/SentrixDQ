@@ -1,5 +1,5 @@
 import * as React from "react";
-import { useMutation } from "@tanstack/react-query";
+import { useMutation, useQuery } from "@tanstack/react-query";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -7,12 +7,21 @@ import { Input } from "@/components/ui/input";
 import { Separator } from "@/components/ui/separator";
 import {
     Table as TableIcon, Layout, Shield,
-    Activity, Info, Loader2, Sparkles, Search
+    Activity, Info, Loader2, Sparkles, Search,
+    TrendingUp, TrendingDown, Minus, Download
 } from "lucide-react";
 import { TableTrendResp } from "@/pages/TablesRules";
 import { profileLiveTable } from "@/features/suggest-rules/api-suggest-rules";
+import {
+    getTableScoreLatest,
+    getTableScoreHistory,
+    getRulesScoresLatest,
+} from "@/lib/api-scoring";
+import { downloadCsv, downloadJson } from "@/lib/export-utils";
 import { toast } from "@/hooks/use-toast";
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from "recharts";
+import {
+    BarChart, Bar, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend
+} from "recharts";
 import { AnalyticsCylinderIcon, AnalyticsGraphCardIcon } from "@/components/icons/CustomIcons";
 
 interface ColumnDetail {
@@ -104,6 +113,78 @@ export function OverviewTab({
             });
     }, [columnDetails, profileStats, colSearch]);
 
+    const latestScoreQuery = useQuery({
+        queryKey: ["table-score-latest", datasource, tableName, connectionId ?? ""],
+        queryFn: () => getTableScoreLatest(datasource, tableName, connectionId),
+        enabled: !!tableName && !!datasource,
+        staleTime: 30_000,
+        retry: false,
+    });
+
+    const scoreHistoryQuery = useQuery({
+        queryKey: ["table-score-history", datasource, tableName, 30, connectionId ?? ""],
+        queryFn: () => getTableScoreHistory(datasource, tableName, 30, connectionId),
+        enabled: !!tableName && !!datasource,
+        staleTime: 30_000,
+        retry: false,
+    });
+
+    const rulesScoresQuery = useQuery({
+        queryKey: ["table-rules-scores-latest", datasource, tableName, connectionId ?? ""],
+        queryFn: () => getRulesScoresLatest(datasource, tableName, connectionId),
+        enabled: !!tableName && !!datasource,
+        staleTime: 30_000,
+        retry: false,
+    });
+
+    const scorecardSummary = React.useMemo(() => {
+        const series = scoreHistoryQuery.data?.series ?? [];
+        const latestSeriesScore = series.length > 0 ? Number(series[0].table_score) : null;
+        const previousSeriesScore = series.length > 1 ? Number(series[1].table_score) : null;
+        const currentScore =
+            latestScoreQuery.data?.table_score != null
+                ? Number(latestScoreQuery.data.table_score)
+                : latestSeriesScore;
+        const delta =
+            currentScore != null && previousSeriesScore != null
+                ? Math.round((currentScore - previousSeriesScore) * 10) / 10
+                : null;
+        const avg30d =
+            series.length > 0
+                ? Math.round((series.reduce((sum, item) => sum + Number(item.table_score || 0), 0) / series.length) * 10) / 10
+                : null;
+        const scoreSeriesAsc = [...series]
+            .slice(0, 30)
+            .reverse()
+            .map((pt, idx) => ({
+                label: pt.date ? String(pt.date).slice(5, 16).replace("T", " ") : `#${idx + 1}`,
+                score: Number(pt.table_score ?? 0),
+                failed: Number(pt.failed_total_count ?? 0),
+            }));
+        const ruleScores = rulesScoresQuery.data?.rules ?? [];
+        const passedRules = ruleScores.filter((r) => String(r.status).toUpperCase() === "PASS").length;
+        const failedRules = ruleScores.filter((r) => {
+            const s = String(r.status).toUpperCase();
+            return s === "FAIL" || s === "ERROR";
+        }).length;
+        return {
+            currentScore,
+            previousSeriesScore,
+            delta,
+            avg30d,
+            runCount30d: series.length,
+            scoreSeriesAsc,
+            ruleScores,
+            passedRules,
+            failedRules,
+            lastExecutionTs:
+                latestScoreQuery.data?.last_execution_ts ??
+                (series[0]?.date ? String(series[0].date) : null),
+            metricScores: latestScoreQuery.data?.metric_scores ?? {},
+            severityScores: latestScoreQuery.data?.severity_scores ?? {},
+        };
+    }, [latestScoreQuery.data, scoreHistoryQuery.data, rulesScoresQuery.data]);
+
     const chartData = React.useMemo(() => {
         if (!trendData?.stats_trend) return [];
         return trendData.stats_trend.map(d => ({
@@ -156,6 +237,206 @@ export function OverviewTab({
                     </CardContent>
                 </Card>
             </div>
+
+            {/* Table Quality Scorecard, Historical Comparison & Export */}
+            <Card className="shadow-sm border-slate-200/80">
+                <CardHeader className="pb-3 flex flex-row items-center justify-between gap-2 flex-wrap">
+                    <div>
+                        <CardTitle className="text-sm font-semibold flex items-center gap-2">
+                            <Shield className="h-4 w-4 text-emerald-600" />
+                            Table Quality Scorecard &amp; Historical Comparison
+                        </CardTitle>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                            Latest table quality score, run-over-run delta, 30-day score trajectory, and exportable DQ report.
+                        </p>
+                    </div>
+                    <div className="flex items-center gap-2">
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs gap-1.5"
+                            disabled={scorecardSummary.currentScore == null && scorecardSummary.ruleScores.length === 0}
+                            onClick={() => {
+                                const slug = (safeTableName || "table").replace(/[^a-zA-Z0-9._-]/g, "_");
+                                if (scorecardSummary.ruleScores.length > 0) {
+                                    downloadCsv(
+                                        `${slug}-dq-report-${new Date().toISOString().slice(0, 10)}.csv`,
+                                        [
+                                            "table_name",
+                                            "datasource",
+                                            "connection_id",
+                                            "table_score",
+                                            "run_delta",
+                                            "avg_30d_score",
+                                            "rule_id",
+                                            "status",
+                                            "severity",
+                                            "metric_group",
+                                            "rule_score",
+                                            "unexpected_count",
+                                            "total_count",
+                                            "last_execution_ts",
+                                        ],
+                                        scorecardSummary.ruleScores.map((r) => [
+                                            safeTableName,
+                                            datasource,
+                                            connectionId ?? "",
+                                            scorecardSummary.currentScore ?? "",
+                                            scorecardSummary.delta ?? "",
+                                            scorecardSummary.avg30d ?? "",
+                                            r.rule_id,
+                                            r.status,
+                                            r.severity ?? "",
+                                            r.metric_group ?? "",
+                                            r.rule_score ?? "",
+                                            r.unexpected_count ?? "",
+                                            r.total_count ?? "",
+                                            r.last_execution_ts ?? scorecardSummary.lastExecutionTs ?? "",
+                                        ]),
+                                    );
+                                } else {
+                                    downloadCsv(
+                                        `${slug}-score-history-${new Date().toISOString().slice(0, 10)}.csv`,
+                                        ["table_name", "datasource", "connection_id", "execution_ts", "table_score", "failed_total_count", "failed_high_count"],
+                                        (scoreHistoryQuery.data?.series ?? []).map((s) => [
+                                            safeTableName,
+                                            datasource,
+                                            connectionId ?? "",
+                                            s.date,
+                                            s.table_score,
+                                            s.failed_total_count,
+                                            s.failed_high_count,
+                                        ]),
+                                    );
+                                }
+                            }}
+                        >
+                            <Download className="h-3.5 w-3.5" />
+                            Export CSV
+                        </Button>
+                        <Button
+                            size="sm"
+                            variant="outline"
+                            className="h-8 text-xs gap-1.5"
+                            disabled={scorecardSummary.currentScore == null && scorecardSummary.scoreSeriesAsc.length === 0}
+                            onClick={() => {
+                                const slug = (safeTableName || "table").replace(/[^a-zA-Z0-9._-]/g, "_");
+                                downloadJson(`${slug}-dq-scorecard-${new Date().toISOString().slice(0, 10)}.json`, {
+                                    generated_at: new Date().toISOString(),
+                                    datasource,
+                                    connection_id: connectionId ?? null,
+                                    table_name: safeTableName,
+                                    scorecard: {
+                                        current_score: scorecardSummary.currentScore,
+                                        previous_score: scorecardSummary.previousSeriesScore,
+                                        delta: scorecardSummary.delta,
+                                        avg_30d_score: scorecardSummary.avg30d,
+                                        runs_30d: scorecardSummary.runCount30d,
+                                        last_execution_ts: scorecardSummary.lastExecutionTs,
+                                        metric_scores: scorecardSummary.metricScores,
+                                        severity_scores: scorecardSummary.severityScores,
+                                    },
+                                    score_history: scoreHistoryQuery.data?.series ?? [],
+                                    latest_rule_scores: scorecardSummary.ruleScores,
+                                });
+                            }}
+                        >
+                            <Download className="h-3.5 w-3.5" />
+                            Export JSON
+                        </Button>
+                    </div>
+                </CardHeader>
+                <CardContent className="space-y-4">
+                    <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+                        <div className="rounded-xl border bg-slate-50/70 p-3">
+                            <div className="text-[10px] font-bold uppercase text-muted-foreground">Latest Quality Score</div>
+                            <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
+                                {scorecardSummary.currentScore != null ? `${scorecardSummary.currentScore.toFixed(1)}%` : "—"}
+                            </div>
+                        </div>
+                        <div className="rounded-xl border bg-slate-50/70 p-3">
+                            <div className="text-[10px] font-bold uppercase text-muted-foreground">vs Previous Run</div>
+                            <div className="mt-1 flex items-center gap-1.5 text-lg font-bold tabular-nums">
+                                {scorecardSummary.delta == null ? (
+                                    <span className="text-muted-foreground text-sm">Baseline run</span>
+                                ) : scorecardSummary.delta > 0 ? (
+                                    <span className="text-emerald-600 inline-flex items-center gap-1">
+                                        <TrendingUp className="h-4 w-4" /> +{scorecardSummary.delta.toFixed(1)}%
+                                    </span>
+                                ) : scorecardSummary.delta < 0 ? (
+                                    <span className="text-red-600 inline-flex items-center gap-1">
+                                        <TrendingDown className="h-4 w-4" /> {scorecardSummary.delta.toFixed(1)}%
+                                    </span>
+                                ) : (
+                                    <span className="text-slate-600 inline-flex items-center gap-1">
+                                        <Minus className="h-4 w-4" /> 0.0%
+                                    </span>
+                                )}
+                            </div>
+                        </div>
+                        <div className="rounded-xl border bg-slate-50/70 p-3">
+                            <div className="text-[10px] font-bold uppercase text-muted-foreground">30-Day Avg ({scorecardSummary.runCount30d} runs)</div>
+                            <div className="mt-1 text-2xl font-extrabold tabular-nums text-slate-900">
+                                {scorecardSummary.avg30d != null ? `${scorecardSummary.avg30d.toFixed(1)}%` : "—"}
+                            </div>
+                        </div>
+                        <div className="rounded-xl border bg-slate-50/70 p-3">
+                            <div className="text-[10px] font-bold uppercase text-muted-foreground">Latest Rule Outcomes</div>
+                            <div className="mt-1 text-sm font-bold tabular-nums text-slate-900">
+                                {scorecardSummary.ruleScores.length > 0 ? (
+                                    <span>
+                                        <span className="text-emerald-600">{scorecardSummary.passedRules} PASS</span>
+                                        {" · "}
+                                        <span className={scorecardSummary.failedRules > 0 ? "text-red-600" : "text-muted-foreground"}>
+                                            {scorecardSummary.failedRules} FAIL
+                                        </span>
+                                    </span>
+                                ) : (
+                                    <span className="text-muted-foreground">{rulesCount} configured</span>
+                                )}
+                            </div>
+                        </div>
+                    </div>
+
+                    {(Object.keys(scorecardSummary.metricScores).length > 0 || Object.keys(scorecardSummary.severityScores).length > 0) && (
+                        <div className="flex flex-wrap items-center gap-2 text-xs">
+                            {Object.entries(scorecardSummary.metricScores).map(([metric, val]) => (
+                                <Badge key={`m-${metric}`} variant="secondary" className="text-[10px] font-semibold">
+                                    {metric}: {Number(val).toFixed(1)}%
+                                </Badge>
+                            ))}
+                            {Object.entries(scorecardSummary.severityScores).map(([sev, val]) => (
+                                <Badge key={`s-${sev}`} variant="outline" className="text-[10px] font-semibold">
+                                    {sev}: {Number(val).toFixed(1)}%
+                                </Badge>
+                            ))}
+                        </div>
+                    )}
+
+                    {scorecardSummary.scoreSeriesAsc.length > 0 && (
+                        <div className="h-[180px] w-full pt-1">
+                            <ResponsiveContainer width="100%" height="100%">
+                                <AreaChart data={scorecardSummary.scoreSeriesAsc} margin={{ top: 8, right: 12, left: -20, bottom: 0 }}>
+                                    <CartesianGrid strokeDasharray="3 3" vertical={false} stroke="hsl(var(--border))" />
+                                    <XAxis dataKey="label" tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
+                                    <YAxis domain={[0, 100]} tick={{ fontSize: 10 }} axisLine={false} tickLine={false} />
+                                    <Tooltip contentStyle={{ borderRadius: "8px", border: "1px solid hsl(var(--border))", fontSize: "11px" }} />
+                                    <Area
+                                        type="monotone"
+                                        dataKey="score"
+                                        name="Quality Score %"
+                                        stroke="#0ea5e9"
+                                        fill="#bae6fd"
+                                        fillOpacity={0.45}
+                                        strokeWidth={2}
+                                        dot={{ r: 3 }}
+                                    />
+                                </AreaChart>
+                            </ResponsiveContainer>
+                        </div>
+                    )}
+                </CardContent>
+            </Card>
 
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
                 {/* Trend Chart */}

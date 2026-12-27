@@ -1,0 +1,222 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 620" width="1200" height="620" role="img" aria-label="SentrixDQ End-to-End Production Architecture Flow">
+  <defs>
+    <linearGradient id="bg" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#050816"/>
+      <stop offset="50%" stop-color="#0F172A"/>
+      <stop offset="100%" stop-color="#091124"/>
+    </linearGradient>
+    <radialGradient id="gBlue" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#38BDF8" stop-opacity="0.32"/>
+      <stop offset="100%" stop-color="#38BDF8" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gViolet" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#8B5CF6" stop-opacity="0.30"/>
+      <stop offset="100%" stop-color="#8B5CF6" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gCoral" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#FF3621" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#FF3621" stop-opacity="0"/>
+    </radialGradient>
+    <radialGradient id="gEmerald" cx="50%" cy="50%" r="50%">
+      <stop offset="0%" stop-color="#10B981" stop-opacity="0.28"/>
+      <stop offset="100%" stop-color="#10B981" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="glass" x1="0%" y1="0%" x2="100%" y2="100%">
+      <stop offset="0%" stop-color="#FFFFFF" stop-opacity="0.12"/>
+      <stop offset="100%" stop-color="#FFFFFF" stop-opacity="0.03"/>
+    </linearGradient>
+    <marker id="arrSky" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#38BDF8"/>
+    </marker>
+    <marker id="arrViolet" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#A78BFA"/>
+    </marker>
+    <marker id="arrCoral" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FB7185"/>
+    </marker>
+    <marker id="arrEmerald" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#34D399"/>
+    </marker>
+    <marker id="arrAmber" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="6" markerHeight="6" orient="auto">
+      <path d="M 0 1 L 10 5 L 0 9 z" fill="#FBBF24"/>
+    </marker>
+  </defs>
+
+  <rect width="1200" height="620" rx="22" fill="url(#bg)"/>
+  <circle cx="160" cy="210" r="220" fill="url(#gBlue)"/>
+  <circle cx="520" cy="190" r="230" fill="url(#gViolet)"/>
+  <circle cx="880" cy="190" r="210" fill="url(#gCoral)"/>
+  <circle cx="960" cy="490" r="220" fill="url(#gEmerald)"/>
+
+  <!-- Title -->
+  <text x="40" y="46" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="24" font-weight="800" fill="#FFFFFF">SentrixDQ — Clear End-to-End Service Flow</text>
+  <text x="40" y="70" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="13" fill="#94A3B8">Step-by-step request lifecycle from Databricks Identity login through validation, storage, alerting &amp; Lakebase OLTP</text>
+
+  <!-- Step Flow Strip Top (1 -> 2 -> 3 -> 4) -->
+  <!-- STEP 1: User + React UI -->
+  <g transform="translate(36, 102)">
+    <rect width="248" height="236" rx="18" fill="url(#glass)" stroke="#38BDF8" stroke-opacity="0.55" stroke-width="1.5"/>
+    <rect x="16" y="14" width="66" height="22" rx="11" fill="#0284C7" fill-opacity="0.35" stroke="#38BDF8"/>
+    <text x="49" y="29" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="800" fill="#E0F2FE">STEP 1</text>
+
+    <!-- React Icon -->
+    <g transform="translate(18, 48)" stroke="#38BDF8" stroke-width="1.7" fill="none">
+      <circle cx="14" cy="14" r="2.4" fill="#38BDF8"/>
+      <ellipse cx="14" cy="14" rx="12" ry="4.5"/>
+      <ellipse cx="14" cy="14" rx="12" ry="4.5" transform="rotate(60 14 14)"/>
+      <ellipse cx="14" cy="14" rx="12" ry="4.5" transform="rotate(120 14 14)"/>
+    </g>
+    <text x="54" y="61" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">User &amp; React SPA</text>
+    <text x="54" y="78" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#7DD3FC">Databricks SSO + OBO</text>
+
+    <text x="18" y="106" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#E2E8F0">What happens here:</text>
+    <text x="18" y="128" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">1. User opens SentrixDQ inside</text>
+    <text x="18" y="145" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">   Databricks Apps (or manual URL).</text>
+    <text x="18" y="168" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">2. Picks tables, profiles live data,</text>
+    <text x="18" y="185" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">   or triggers DQ / drift checks.</text>
+    <text x="18" y="210" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#38BDF8">→ Calls FastAPI /api/* with token</text>
+  </g>
+
+  <!-- STEP 2: FastAPI Control Plane -->
+  <g transform="translate(324, 102)">
+    <rect width="268" height="236" rx="18" fill="url(#glass)" stroke="#A78BFA" stroke-opacity="0.55" stroke-width="1.5"/>
+    <rect x="16" y="14" width="66" height="22" rx="11" fill="#6D28D9" fill-opacity="0.4" stroke="#A78BFA"/>
+    <text x="49" y="29" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="800" fill="#EDE9FE">STEP 2</text>
+
+    <!-- FastAPI Bolt -->
+    <g transform="translate(18, 48)" stroke="#A78BFA" stroke-width="2" fill="none">
+      <circle cx="14" cy="14" r="12" fill="#8B5CF6" fill-opacity="0.3"/>
+      <polygon points="16,6 9,15 14,15 12,22 19,13 14,13" fill="#EDE9FE" stroke="none"/>
+    </g>
+    <text x="54" y="61" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">FastAPI Control Plane</text>
+    <text x="54" y="78" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#C4B5FD">SentrixDQ App Backend</text>
+
+    <text x="18" y="106" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#E2E8F0">What happens here:</text>
+    <text x="18" y="128" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">1. Verifies OBO/JWT identity &amp;</text>
+    <text x="18" y="145" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">   RBAC catalog/table permissions.</text>
+    <text x="18" y="168" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">2. Acquires bounded execution slot</text>
+    <text x="18" y="185" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">   (returns HTTP 429 if saturated).</text>
+    <text x="18" y="210" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#C4B5FD">→ Routes rule to SQL or Spark</text>
+  </g>
+
+  <!-- STEP 3: Compute Engine (SQL Warehouse / Spark) -->
+  <g transform="translate(632, 102)">
+    <rect width="268" height="236" rx="18" fill="url(#glass)" stroke="#FF6B5B" stroke-opacity="0.55" stroke-width="1.5"/>
+    <rect x="16" y="14" width="66" height="22" rx="11" fill="#DC2626" fill-opacity="0.35" stroke="#FF6B5B"/>
+    <text x="49" y="29" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="800" fill="#FEE2E2">STEP 3</text>
+
+    <!-- Databricks Logo -->
+    <g transform="translate(18, 48)" fill="none" stroke="#FF6B5B" stroke-width="2" stroke-linejoin="round">
+      <polygon points="14,2 26,8 14,14 2,8" fill="#FF3621" fill-opacity="0.35"/>
+      <polyline points="2,14 14,20 26,14"/>
+      <polyline points="2,20 14,26 26,20"/>
+    </g>
+    <text x="54" y="61" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">SQL &amp; Spark Compute</text>
+    <text x="54" y="78" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#FCA5A5">Warehouse · Databricks Connect</text>
+
+    <text x="18" y="106" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#E2E8F0">What happens here:</text>
+    <text x="18" y="128" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">1. Runs GX rules, custom SQL,</text>
+    <text x="18" y="145" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">   freshness (`DESCRIBE DETAIL`),</text>
+    <text x="18" y="168" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">   schema drift &amp; MAD anomaly math.</text>
+    <text x="18" y="185" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">2. Falls back SQL↔Spark safely.</text>
+    <text x="18" y="210" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#FCA5A5">→ Computes Pass/Fail &amp; DQ Score</text>
+  </g>
+
+  <!-- STEP 4: Results, Scoring & Alerts -->
+  <g transform="translate(940, 102)">
+    <rect width="224" height="236" rx="18" fill="url(#glass)" stroke="#FBBF24" stroke-opacity="0.55" stroke-width="1.5"/>
+    <rect x="16" y="14" width="66" height="22" rx="11" fill="#D97706" fill-opacity="0.35" stroke="#FBBF24"/>
+    <text x="49" y="29" text-anchor="middle" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="800" fill="#FEF3C7">STEP 4</text>
+
+    <!-- Alert Bell -->
+    <g transform="translate(18, 48)" stroke="#FBBF24" stroke-width="2" fill="none">
+      <path d="M14 4 C9 4 6 8 6 13 L4 18 L24 18 L22 13 C22 8 19 4 14 4 Z" fill="#F59E0B" fill-opacity="0.3"/>
+      <path d="M11 21 C12 23.5 16 23.5 17 21"/>
+    </g>
+    <text x="54" y="61" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="15" font-weight="700" fill="#FFFFFF">Score &amp; Gates</text>
+    <text x="54" y="78" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#FDE68A">Incidents · Notifications</text>
+
+    <text x="18" y="106" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="12" font-weight="700" fill="#E2E8F0">What happens here:</text>
+    <text x="18" y="128" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">1. Calculates weighted DQ score</text>
+    <text x="18" y="145" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">   and quarantines bad rows.</text>
+    <text x="18" y="168" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">2. Opens/dedupes Incidents &amp;</text>
+    <text x="18" y="185" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">   fires Teams/Slack/PagerDuty.</text>
+    <text x="18" y="210" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#FDE68A">→ Blocks CI/CD gates on breach</text>
+  </g>
+
+  <!-- Step Flow Arrows -->
+  <path d="M 284 220 L 320 220" stroke="#38BDF8" stroke-width="2.5" marker-end="url(#arrSky)"/>
+  <path d="M 592 220 L 628 220" stroke="#A78BFA" stroke-width="2.5" marker-end="url(#arrViolet)"/>
+  <path d="M 900 220 L 936 220" stroke="#FB7185" stroke-width="2.5" marker-end="url(#arrCoral)"/>
+
+  <!-- Down Arrows to Storage & Persistence Layer -->
+  <path d="M 458 338 L 458 388" stroke="#34D399" stroke-width="2.2" marker-end="url(#arrEmerald)"/>
+  <path d="M 766 338 L 766 388" stroke="#38BDF8" stroke-width="2.2" marker-end="url(#arrSky)"/>
+  <path d="M 1052 338 L 1052 388" stroke="#FBBF24" stroke-width="2.2" marker-end="url(#arrAmber)"/>
+
+  <!-- ==================== PERSISTENCE & SECURITY LAYER (BOTTOM ROW) ==================== -->
+  <!-- Card A: Secret Scopes & Security -->
+  <g transform="translate(36, 392)">
+    <rect width="268" height="192" rx="18" fill="url(#glass)" stroke="#FBBF24" stroke-opacity="0.5" stroke-width="1.4"/>
+    <g transform="translate(18, 20)" stroke="#FBBF24" stroke-width="2" fill="none">
+      <rect x="4" y="11" width="18" height="13" rx="3" fill="#F59E0B" fill-opacity="0.25"/>
+      <path d="M8 11 V7 a5 5 0 0 1 10 0 v4"/>
+    </g>
+    <text x="52" y="34" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#FFFFFF">Secrets &amp; Security Guard</text>
+    <text x="52" y="52" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#FDE68A">Secret Scopes · RBAC · Audit</text>
+    <text x="18" y="82" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Encrypts tokens in Secret Scopes</text>
+    <text x="18" y="104" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Masks secrets on every API read</text>
+    <text x="18" y="126" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Enforces Security Headers &amp; CORS</text>
+    <text x="18" y="148" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Redacts sensitive query params</text>
+    <text x="18" y="172" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#FDE68A">Zero plaintext tokens in frontend/logs</text>
+  </g>
+
+  <!-- Card B: Databricks Lakebase (Postgres) -->
+  <g transform="translate(324, 392)">
+    <rect width="268" height="192" rx="18" fill="url(#glass)" stroke="#34D399" stroke-opacity="0.55" stroke-width="1.4"/>
+    <g transform="translate(18, 18)" stroke="#34D399" stroke-width="2" fill="none">
+      <ellipse cx="14" cy="7" rx="11" ry="4.5" fill="#10B981" fill-opacity="0.32"/>
+      <path d="M3 7 v14 c0 2.5 4.9 4.5 11 4.5 s11 -2 11 -4.5 v-14"/>
+      <path d="M3 14 c0 2.5 4.9 4.5 11 4.5 s11 -2 11 -4.5"/>
+    </g>
+    <text x="54" y="34" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#FFFFFF">Databricks Lakebase OLTP</text>
+    <text x="54" y="52" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#6EE7B7">Project: sentrixdq-control</text>
+    <text x="18" y="82" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Stores fast relational OLTP state</text>
+    <text x="18" y="104" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Copy-on-write DB branching</text>
+    <text x="18" y="126" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Auto-rotates OAuth tokens (50m)</text>
+    <text x="18" y="148" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Fast 4s bounded health probe</text>
+    <text x="18" y="172" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#6EE7B7">Branch: production (isolated &amp; safe)</text>
+  </g>
+
+  <!-- Card C: Unity Catalog Delta + UC Volumes -->
+  <g transform="translate(612, 392)">
+    <rect width="288" height="192" rx="18" fill="url(#glass)" stroke="#22D3EE" stroke-opacity="0.55" stroke-width="1.4"/>
+    <g transform="translate(18, 18)" stroke="#22D3EE" stroke-width="2" fill="none" stroke-linejoin="round">
+      <polygon points="14,3 26,24 2,24" fill="#06B6D4" fill-opacity="0.35"/>
+      <line x1="14" y1="3" x2="14" y2="24"/>
+    </g>
+    <text x="54" y="34" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#FFFFFF">Unity Catalog &amp; Delta Lake</text>
+    <text x="54" y="52" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#67E8F9">Catalog: dq_bootstrap · Volumes</text>
+    <text x="18" y="82" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• `config.*` — rules, SLAs &amp; baselines</text>
+    <text x="18" y="104" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• `results.*` — scores &amp; run history</text>
+    <text x="18" y="126" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• `control.*` &amp; `audit.*` — scopes/logs</text>
+    <text x="18" y="148" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• UC Volumes — failed row samples</text>
+    <text x="18" y="172" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#67E8F9">Single source of truth for governance</text>
+  </g>
+
+  <!-- Card D: Cache, Workflows & Ops -->
+  <g transform="translate(920, 392)">
+    <rect width="244" height="192" rx="18" fill="url(#glass)" stroke="#A78BFA" stroke-opacity="0.55" stroke-width="1.4"/>
+    <g transform="translate(18, 20)" stroke="#A78BFA" stroke-width="2" fill="none">
+      <circle cx="13" cy="13" r="10" fill="#8B5CF6" fill-opacity="0.25"/>
+      <polyline points="13,7 13,13 17,15"/>
+    </g>
+    <text x="50" y="34" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="14.5" font-weight="700" fill="#FFFFFF">Scheduler, Cache &amp; Ops</text>
+    <text x="50" y="52" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#C4B5FD">Workflows · SWR Cache · Metrics</text>
+    <text x="18" y="82" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Databricks Workflows tick jobs</text>
+    <text x="18" y="104" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Stale-while-revalidate caching</text>
+    <text x="18" y="126" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• `/ready` &amp; `/api/admin/ops/status`</text>
+    <text x="18" y="148" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11.5" fill="#CBD5E1">• Prefix cache invalidation API</text>
+    <text x="18" y="172" font-family="Segoe UI, Inter, Arial, sans-serif" font-size="11" font-weight="600" fill="#C4B5FD">Sub-ms cached catalog responses</text>
+  </g>
+</svg>

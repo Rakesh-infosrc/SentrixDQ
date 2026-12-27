@@ -249,6 +249,15 @@ def classify_storage_error(message: str) -> dict[str, Any]:
             ],
             failed_stage="storage_probe",
         )
+    if "CREATE CATALOG" in upper and "METASTORE" in upper:
+        return _remediation(
+            "Missing Metastore CREATE CATALOG privilege",
+            [
+                "This principal does not have CREATE CATALOG on the Unity Catalog Metastore.",
+                "Pre-create the control catalog as a Metastore Admin and grant ALL PRIVILEGES on it to this principal, or grant CREATE CATALOG ON METASTORE.",
+            ],
+            failed_stage="provision",
+        )
     if "CREATE MANAGED STORAGE" in upper or "PERMISSION" in upper:
         return _remediation(
             "Missing Unity Catalog grants",

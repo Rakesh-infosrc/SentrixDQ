@@ -189,12 +189,52 @@ class DatabricksSqlClient:
         else:
             self._release_pooled(conn, close=False)
 
+    @staticmethod
+    def _is_transient_sql_error(exc: BaseException) -> bool:
+        msg = str(exc).lower()
+        markers = (
+            "invalid sessionhandle",
+            "session not found",
+            "session closed",
+            "connection reset",
+            "connection aborted",
+            "broken pipe",
+            "timed out",
+            "read timeout",
+            "temporarily unavailable",
+            "429",
+            "502",
+            "503",
+            "504",
+            "throttl",
+        )
+        return any(m in msg for m in markers)
+
+    def _evict_pool(self) -> None:
+        with _POOL_LOCK:
+            entry = _POOLS.pop(self._pool_key, None)
+        if entry is not None:
+            try:
+                entry.conn.close()
+            except Exception:
+                pass
+
     def execute(self, statement: str, parameters: Sequence[Any] | None = None) -> None:
         WarehouseTelemetry.record_statement(statement)
         logger.debug("[databricks-sql] execute: %s", statement)
-        with self.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(statement, parameters or ())
+        for attempt in range(2):
+            try:
+                with self.connect() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(statement, parameters or ())
+                return
+            except Exception as exc:
+                if attempt == 0 and self._is_transient_sql_error(exc):
+                    logger.warning("[databricks-sql] transient error on execute, retrying once: %s", exc)
+                    self._evict_pool()
+                    time.sleep(0.25)
+                    continue
+                raise
 
     def execute_many(self, statements: Iterable[str]) -> None:
         with self.connect() as conn:
@@ -211,12 +251,22 @@ class DatabricksSqlClient:
     ) -> list[dict[str, Any]]:
         WarehouseTelemetry.record_statement(statement)
         logger.debug("[databricks-sql] fetch_all: %s", statement)
-        with self.connect() as conn:
-            with conn.cursor() as cur:
-                cur.execute(statement, parameters or ())
-                rows = cur.fetchall()
-                columns = [col[0] for col in (cur.description or [])]
-        return [dict(zip(columns, row)) for row in rows]
+        for attempt in range(2):
+            try:
+                with self.connect() as conn:
+                    with conn.cursor() as cur:
+                        cur.execute(statement, parameters or ())
+                        rows = cur.fetchall()
+                        columns = [col[0] for col in (cur.description or [])]
+                return [dict(zip(columns, row)) for row in rows]
+            except Exception as exc:
+                if attempt == 0 and self._is_transient_sql_error(exc):
+                    logger.warning("[databricks-sql] transient error on fetch_all, retrying once: %s", exc)
+                    self._evict_pool()
+                    time.sleep(0.25)
+                    continue
+                raise
+        return []
 
     def fetch_one(
         self,

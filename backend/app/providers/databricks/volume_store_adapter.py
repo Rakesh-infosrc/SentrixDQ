@@ -26,9 +26,27 @@ class DatabricksVolumeStoreAdapter:
         return f"https://{self._settings.host}"
 
     def _headers(self) -> dict[str, str]:
-        if not self._settings.access_token:
+        token = self._settings.access_token
+        if not token:
+            try:
+                from app.core.request_context import get_user_access_token
+                from app.services.databricks.workspace_identity import (
+                    extract_user_access_token,
+                    get_service_principal_token,
+                    is_workspace_identity_active,
+                )
+
+                if is_workspace_identity_active():
+                    token = (
+                        get_user_access_token()
+                        or extract_user_access_token()
+                        or get_service_principal_token()
+                    )
+            except Exception as exc:
+                logger.debug("Workspace identity token resolution for UC volume skipped: %s", exc)
+        if not token:
             raise RuntimeError("DATABRICKS_TOKEN is required for UC Volume artifacts.")
-        return {"Authorization": f"Bearer {self._settings.access_token}"}
+        return {"Authorization": f"Bearer {token}"}
 
     def _catalog(self) -> str:
         if not self._settings.default_catalog:

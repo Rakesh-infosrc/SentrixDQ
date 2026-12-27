@@ -25,8 +25,22 @@ def fetch_table_history(
     *,
     datasource: str = "databricks",
 ) -> list[dict[str, Any]]:
-    repo = DatabricksResultsRepository.for_connection(connection_id, datasource, table_name=table_name)
-    return repo.fetch_table_execution_history(table_name, limit=limit)
+    if connection_id:
+        repo = DatabricksResultsRepository.for_connection(connection_id, datasource, table_name=table_name)
+        return repo.fetch_table_execution_history(table_name, limit=limit)
+    try:
+        repo = DatabricksResultsRepository.for_connection(None, datasource, table_name=table_name)
+        return repo.fetch_table_execution_history(table_name, limit=limit)
+    except RuntimeError:
+        from app.providers.databricks.results_repository import (
+            fetch_table_execution_history_across_connections,
+        )
+
+        return fetch_table_execution_history_across_connections(
+            table_name,
+            datasource=datasource,
+            limit=limit,
+        )
 
 
 def fetch_run_details(
@@ -36,5 +50,15 @@ def fetch_run_details(
     datasource: str = "databricks",
     rule_id: str | None = None,
 ) -> dict[str, Any] | None:
-    repo = DatabricksResultsRepository.for_connection(connection_id, datasource)
-    return repo.fetch_run_details(run_id, rule_id=rule_id)
+    if connection_id:
+        repo = DatabricksResultsRepository.for_connection(connection_id, datasource)
+        return repo.fetch_run_details(run_id, rule_id=rule_id)
+    from app.providers.databricks.results_repository import (
+        find_run_details_across_connections,
+    )
+
+    return find_run_details_across_connections(
+        run_id,
+        datasource=datasource,
+        rule_id=rule_id,
+    )

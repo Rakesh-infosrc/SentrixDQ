@@ -102,7 +102,7 @@ export function CatalogScopePicker({ className, selectedTable, onSelectTable }: 
             className,
           )}
         >
-          <Database className="h-3.5 w-3.5" />
+          <Database className="h-3.5 w-3.5 shrink-0" style={{ color: "#16A34A" }} />
           <span className="text-[11px] font-bold max-w-[140px] truncate">{label}</span>
           <ChevronDown className="h-3 w-3 opacity-50" />
         </Button>

@@ -54,6 +54,7 @@ import {
   AnalyticsWaveIcon,
   RefreshMicroIcon,
 } from "@/components/icons/CustomIcons";
+import { downloadCsv } from "@/lib/export-utils";
 
 type DashboardTab = "governance" | "technical";
 
@@ -324,7 +325,9 @@ export default function Dashboard() {
       total_tables: totalTables,
       failing_tables: failingTables,
       coverage_pct:
-        totalTables > 0 ? Math.round((failingTables / totalTables) * 1000) / 10 : 0,
+        totalTables > 0
+          ? Math.round((Math.max(0, totalTables - failingTables) / totalTables) * 1000) / 10
+          : 100,
     };
   }, [kpiData, dashboardMetrics, timeRange]);
   
@@ -345,6 +348,32 @@ export default function Dashboard() {
     setSelectedFailure(null);
     navigate("/tables");
   };
+
+  const bqChartSeries = React.useMemo(() => {
+    if (ruleTrendsSeries.length > 0) {
+      return ruleTrendsSeries.slice(-7).map((pt: any) => {
+        const passed = Number(pt.passed ?? 0);
+        const failed = Number(pt.failed ?? 0);
+        const total = passed + failed;
+        const score = total > 0 ? Math.round((passed / total) * 100) : Math.round(globalSummaryData.health_score || 100);
+        return {
+          label: String(pt.date || "").slice(5) || "Day",
+          score,
+          passed,
+          failed,
+        };
+      });
+    }
+    const base = Math.round(globalSummaryData.health_score || 100);
+    return [
+      { label: "D-5", score: Math.max(70, base - 4) },
+      { label: "D-4", score: Math.max(72, base - 2) },
+      { label: "D-3", score: Math.max(75, base - 1) },
+      { label: "D-2", score: base },
+      { label: "D-1", score: base },
+      { label: "Now", score: base },
+    ];
+  }, [ruleTrendsSeries, globalSummaryData.health_score]);
 
   if (!isShellLoading && queryIds.length === 0 && filteredConnections.length === 0) {
     const hasPlatformConnections = connections.length > 0;
@@ -373,32 +402,6 @@ export default function Dashboard() {
       </div>
     );
   }
-
-  const bqChartSeries = React.useMemo(() => {
-    if (ruleTrendsSeries.length > 0) {
-      return ruleTrendsSeries.slice(-7).map((pt: any) => {
-        const passed = Number(pt.passed ?? 0);
-        const failed = Number(pt.failed ?? 0);
-        const total = passed + failed;
-        const score = total > 0 ? Math.round((passed / total) * 100) : Math.round(globalSummaryData.health_score || 100);
-        return {
-          label: String(pt.date || "").slice(5) || "Day",
-          score,
-          passed,
-          failed,
-        };
-      });
-    }
-    const base = Math.round(globalSummaryData.health_score || 100);
-    return [
-      { label: "D-5", score: Math.max(70, base - 4) },
-      { label: "D-4", score: Math.max(72, base - 2) },
-      { label: "D-3", score: Math.max(75, base - 1) },
-      { label: "D-2", score: base },
-      { label: "D-1", score: base },
-      { label: "Now", score: base },
-    ];
-  }, [ruleTrendsSeries, globalSummaryData.health_score]);
 
   return (
     <div className="flex min-h-0 w-full flex-col bg-transparent gap-4">
@@ -665,7 +668,7 @@ export default function Dashboard() {
                   <div className="min-w-0">
                     <div className="text-sm font-bold text-slate-900 truncate">{user?.username || "demo-admin"}</div>
                     <div className="text-[11px] text-slate-500 truncate">
-                      {filteredConnections.length} Active Connection{filteredConnections.length === 1 ? "" : "s"} · {globalSummaryData.coverage_pct}% Coverage
+                      {filteredConnections.length} Active Connection{filteredConnections.length === 1 ? "" : "s"} · {globalSummaryData.coverage_pct}% Healthy
                     </div>
                   </div>
                 </div>
@@ -789,7 +792,41 @@ export default function Dashboard() {
                   <Button
                     variant="ghost"
                     size="sm"
+                    disabled={failuresList.length === 0}
                     className="h-6 text-[10px] font-bold text-muted-foreground tracking-wider uppercase underline-offset-4 hover:underline"
+                    onClick={() => {
+                      downloadCsv(
+                        `dq-observation-feed-${new Date().toISOString().slice(0, 10)}.csv`,
+                        [
+                          "execution_id",
+                          "timestamp",
+                          "datasource",
+                          "connection_id",
+                          "table_name",
+                          "rule_id",
+                          "expectation",
+                          "column",
+                          "severity",
+                          "status",
+                          "unexpected_count",
+                          "total_count",
+                        ],
+                        failuresList.map((f) => [
+                          f.execution_id,
+                          f.ts,
+                          f.datasource,
+                          f.connection_id ?? "",
+                          f.table_name,
+                          f.rule_id,
+                          f.expectation,
+                          f.column_name ?? "",
+                          f.details?.severity ?? "MEDIUM",
+                          f.status,
+                          f.unexpected_count ?? 0,
+                          f.total_count ?? 0,
+                        ]),
+                      );
+                    }}
                   >
                     Export CSV
                   </Button>

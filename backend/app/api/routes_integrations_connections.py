@@ -4,6 +4,7 @@ Enterprise connections API: multiple connections per datasource, test gate, scop
 from __future__ import annotations
 
 import json
+import threading
 import time
 
 from typing import Any
@@ -21,7 +22,7 @@ from app.services.integrations.bi_tools import (
     run_bi_connection_test,
 )
 from app.core.dependencies import get_current_user, require_super_admin
-from app.domain.auth_models import User
+from app.domain.auth_models import User, UserRole
 from app.services.rbac_scope_service import RbacScopeService
 from app.services.databricks.workspace_identity import (
     WORKSPACE_CONNECTION_ID,
@@ -38,11 +39,82 @@ _NATIVE_ONBOARDING_MSG = (
 )
 
 
-def _guard_manual_databricks_onboarding(datasource: str) -> None:
-    if datasource == "databricks" and is_workspace_identity_active():
-        raise HTTPException(status_code=403, detail=_NATIVE_ONBOARDING_MSG)
+def _guard_manual_databricks_onboarding(
+    datasource: str,
+    connection_id: str | None = None,
+) -> None:
+    """Allow full management of both manual and workspace-native Databricks connections."""
+    return None
+
+
+def _require_connection_access(
+    datasource: str,
+    connection_id: str,
+    user: User,
+) -> dict[str, Any]:
+    """Allow Super Admins, owners, or authorized workspace users to manage Databricks connections."""
+    conn = get_connections_store().get_connection(datasource, connection_id)
+
+    if not conn:
+        raise HTTPException(status_code=404, detail="Connection not found.")
+
+    if datasource == "databricks":
+        if user.role == UserRole.SUPER_ADMIN:
+            return conn
+
+        if str(conn.get("created_by") or "").casefold() == user.username.casefold():
+            return conn
+
+        if connection_id == WORKSPACE_CONNECTION_ID and is_workspace_identity_active():
+            cname = (conn.get("connection_name") or "").strip() or None
+            if RbacScopeService.connection_allowed(user, datasource, connection_id, cname):
+                return conn
+
+        raise HTTPException(
+            status_code=403,
+            detail="You can only manage Databricks connections that you created.",
+        )
+
+    if user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(
+            status_code=403,
+            detail="Operation not permitted. Super Admin access required.",
+        )
+
+    return conn
 
 # Discovery uses Metadata Serving Layer (see _discover_tables)
+_DISCOVERY_LIST_LOCK = threading.Lock()
+_DISCOVERY_LIST_CACHE: dict[tuple[str, str, str], tuple[float, Any]] = {}
+_DISCOVERY_LIST_TTL_SEC = 60.0
+
+
+def _get_cached_discovery_list(kind: str, datasource: str, connection_id: str, extra: str = "") -> Any | None:
+    key = (kind, f"{datasource.lower()}:{connection_id}", extra)
+    with _DISCOVERY_LIST_LOCK:
+        item = _DISCOVERY_LIST_CACHE.get(key)
+        if item and (time.monotonic() - item[0]) < _DISCOVERY_LIST_TTL_SEC:
+            return item[1]
+    return None
+
+
+def _set_cached_discovery_list(kind: str, datasource: str, connection_id: str, value: Any, extra: str = "") -> None:
+    key = (kind, f"{datasource.lower()}:{connection_id}", extra)
+    with _DISCOVERY_LIST_LOCK:
+        _DISCOVERY_LIST_CACHE[key] = (time.monotonic(), value)
+
+
+def _clear_cached_discovery_list(datasource: str, connection_id: str) -> None:
+    prefix = f"{datasource.lower()}:{connection_id}"
+    with _DISCOVERY_LIST_LOCK:
+        for k in [k for k in _DISCOVERY_LIST_CACHE if k[1] == prefix]:
+            _DISCOVERY_LIST_CACHE.pop(k, None)
+
+
+def _discovery_user_scope(connection_id: str, user: User) -> str:
+    if connection_id == WORKSPACE_CONNECTION_ID and is_workspace_identity_active():
+        return user.username.casefold()
+    return ""
 
 router = APIRouter(prefix="/integrations", tags=["integrations-connections"])
 
@@ -244,7 +316,12 @@ def list_connections(datasource: str, current_user: User = Depends(get_current_u
         conn_name = (c.get("connection_name") or "").strip() or None
         # Visibility is RBAC-only: explicit connection scope, team/app-inherited scope,
         # or table tokens that infer connection ids (see RbacScopeService.get_effective_scopes).
-        if RbacScopeService.is_super_admin(current_user) or RbacScopeService.connection_allowed(
+        is_owner = (
+            datasource == "databricks"
+            and cid != WORKSPACE_CONNECTION_ID
+            and str(c.get("created_by") or "").casefold() == current_user.username.casefold()
+        )
+        if RbacScopeService.is_super_admin(current_user) or is_owner or RbacScopeService.connection_allowed(
             current_user, datasource, cid, conn_name
         ):
             filtered.append(c)
@@ -258,13 +335,17 @@ def list_connections(datasource: str, current_user: User = Depends(get_current_u
 def create_connection(
     datasource: str, 
     body: ConnectionCreate,
-    admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Create a new connection (metadata only). Credentials are saved separately."""
     logging.info(f"Creating connection: {datasource}")
     if not is_integration_datasource(datasource):
         raise HTTPException(status_code=404, detail=f"Unsupported datasource '{datasource}'.")
-    _guard_manual_databricks_onboarding(datasource)
+    if datasource != "databricks" and current_user.role != UserRole.SUPER_ADMIN:
+        raise HTTPException(
+            status_code=403,
+            detail="Operation not permitted. Super Admin access required.",
+        )
     try:
         create_kwargs = {
             "connection_name": body.connection_name,
@@ -272,7 +353,7 @@ def create_connection(
             "region": body.region,
             "description": body.description,
             "owner_team": body.owner_team,
-            "created_by": admin.username,
+            "created_by": current_user.username,
         }
         if body.s3_root:
             from app.services.databricks.storage_validation_service import resolve_s3_root_for_connection
@@ -289,7 +370,7 @@ def create_connection(
         raise HTTPException(status_code=400, detail=str(e))
         
     _log_connection_audit(
-        admin,
+        current_user,
         "CREATE_CONNECTION",
         conn.get("id") or "unknown",
         {"name": body.connection_name, "datasource": datasource},
@@ -300,27 +381,32 @@ def create_connection(
 
 @router.get("/{datasource}/connections/{connection_id}")
 def get_connection(
-    datasource: str, 
+    datasource: str,
     connection_id: str,
-    admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
-    """Get a single connection (metadata + scope). Credentials are never returned."""
-    conn = get_connections_store().get_connection(datasource, connection_id)
-    if not conn:
-        raise HTTPException(status_code=404, detail="Connection not found.")
+    """Get a connection's metadata and scope. Credentials are never returned."""
+    conn = _require_connection_access(datasource, connection_id, current_user)
 
-    _log_connection_audit(admin, "ACTIVATE_CONNECTION", connection_id, {"datasource": datasource})
+    _log_connection_audit(
+        current_user,
+        "ACTIVATE_CONNECTION",
+        connection_id,
+        {"datasource": datasource},
+    )
     return conn
 
 
 @router.put("/{datasource}/connections/{connection_id}")
 def update_connection(
-    datasource: str, 
-    connection_id: str, 
+    datasource: str,
+    connection_id: str,
     body: ConnectionUpdate,
-    admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Update connection metadata."""
+    _require_connection_access(datasource, connection_id, current_user)
+
     conn = get_connections_store().update_connection(
         datasource,
         connection_id,
@@ -335,7 +421,7 @@ def update_connection(
         raise HTTPException(status_code=404, detail="Connection not found.")
 
     _log_connection_audit(
-        admin,
+        current_user,
         "UPDATE_CONNECTION",
         connection_id,
         {"name": body.connection_name, "datasource": datasource},
@@ -345,34 +431,57 @@ def update_connection(
 
 @router.delete("/{datasource}/connections/{connection_id}")
 def delete_connection(
-    datasource: str, 
+    datasource: str,
     connection_id: str,
-    admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Delete a connection. Does not remove saved credentials."""
-    if connection_id == WORKSPACE_CONNECTION_ID and is_workspace_identity_active():
-        raise HTTPException(status_code=403, detail="The workspace connection cannot be deleted.")
+    is_workspace_native_conn = (
+        datasource == "databricks"
+        and connection_id == WORKSPACE_CONNECTION_ID
+        and is_workspace_identity_active()
+    )
+    if is_workspace_native_conn:
+        conn = get_connections_store().get_connection(datasource, connection_id)
+        if not conn:
+            raise HTTPException(status_code=404, detail="Connection not found.")
+        cname = (conn.get("connection_name") or "").strip() or None
+        if not (
+            RbacScopeService.is_super_admin(current_user)
+            or RbacScopeService.connection_allowed(current_user, datasource, connection_id, cname)
+        ):
+            raise HTTPException(status_code=403, detail="Access denied for this connection.")
+    else:
+        _require_connection_access(datasource, connection_id, current_user)
+
     ok = get_connections_store().delete_connection(datasource, connection_id)
     if not ok:
         raise HTTPException(status_code=404, detail="Connection not found.")
+    _clear_cached_discovery_list(datasource, connection_id)
 
-    _log_connection_audit(admin, "DELETE_CONNECTION", connection_id, {"datasource": datasource})
+    if is_workspace_native_conn:
+        from app.services.databricks.workspace_connection_service import mark_workspace_connection_deleted
+
+        mark_workspace_connection_deleted(True)
+
+    _log_connection_audit(
+        current_user,
+        "DELETE_CONNECTION",
+        connection_id,
+        {"datasource": datasource},
+    )
     return {"status": "deleted", "connection_id": connection_id}
 
 
 @router.post("/{datasource}/connections/{connection_id}/credentials")
 def save_connection_credentials(
-    datasource: str, 
-    connection_id: str, 
+    datasource: str,
+    connection_id: str,
     body: CredentialsPayload,
-    admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Save credentials for this connection."""
-    _guard_manual_databricks_onboarding(datasource)
-    if connection_id == WORKSPACE_CONNECTION_ID and is_workspace_identity_active():
-        raise HTTPException(status_code=403, detail=_NATIVE_ONBOARDING_MSG)
-    if get_connections_store().get_connection(datasource, connection_id) is None:
-        raise HTTPException(status_code=404, detail="Connection not found.")
+    _require_connection_access(datasource, connection_id, current_user)
     merged = _merge_credential_payload(datasource, connection_id, body.payload or {})
     if is_bi_datasource(datasource):
         normalized = normalize_bi_credentials(datasource, merged)
@@ -382,8 +491,9 @@ def save_connection_credentials(
             raise HTTPException(status_code=404, detail=f"Unsupported datasource '{datasource}'.")
         normalized = c.normalize(merged)
     get_secret_store().save_secret(datasource, normalized, connection_id=connection_id)
+    _clear_cached_discovery_list(datasource, connection_id)
 
-    _log_connection_audit(admin, "SAVE_CREDENTIALS", connection_id, {"datasource": datasource})
+    _log_connection_audit(current_user, "SAVE_CREDENTIALS", connection_id, {"datasource": datasource})
     return {"status": "success", "message": "Credentials saved (masked)."}
 
 
@@ -401,6 +511,12 @@ def _provision_databricks_connection(
     if not callable(provision):
         return result
 
+    provision_payload = payload
+    if connection_id == WORKSPACE_CONNECTION_ID and is_workspace_identity_active():
+        from app.services.databricks.workspace_identity import resolve_sql_credentials
+
+        provision_payload = {**dict(payload), **resolve_sql_credentials(prefer_user=False)}
+
     conn_doc = get_connections_store().get_connection(datasource, connection_id) or {}
     stages: list[dict[str, Any]] = list(result.get("stages") or [])
 
@@ -413,7 +529,7 @@ def _provision_databricks_connection(
     s3_root = resolve_s3_root_for_connection(conn_doc)
     if s3_root:
         validation = validate_databricks_storage(
-            payload,
+            provision_payload,
             s3_root,
             connection_id=connection_id,
         )
@@ -448,7 +564,7 @@ def _provision_databricks_connection(
         result["stages"] = stages
         result["storage_mode"] = "managed"
 
-    conn_doc = provision(datasource, connection_id, payload)
+    conn_doc = provision(datasource, connection_id, provision_payload)
     if not conn_doc:
         stages.append(
             {
@@ -485,7 +601,7 @@ def _provision_databricks_connection(
         result["storage_mode"] = "external" if s3_root else "managed"
         if s3_root and catalog_name:
             confirm = confirm_provisioned_catalog_storage(
-                payload,
+                provision_payload,
                 catalog_name=str(catalog_name),
                 expected_s3_root=s3_root,
             )
@@ -539,14 +655,25 @@ async def test_connection(
     datasource: str,
     connection_id: str,
     body: CredentialsPayload | None = None,
-    _admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Test the connection. On success, Step 3 (Scope) is unlocked."""
     import asyncio
 
-    if get_connections_store().get_connection(datasource, connection_id) is None:
-        raise HTTPException(status_code=404, detail="Connection not found.")
-    payload = (body.payload if body else None) or None
+    if datasource == "databricks" and connection_id == WORKSPACE_CONNECTION_ID and is_workspace_identity_active():
+        conn = get_connections_store().get_connection(datasource, connection_id)
+        if conn is None:
+            raise HTTPException(status_code=404, detail="Connection not found.")
+        cname = (conn.get("connection_name") or "").strip() or None
+        if not (RbacScopeService.is_super_admin(current_user) or RbacScopeService.connection_allowed(current_user, datasource, connection_id, cname)):
+            raise HTTPException(status_code=403, detail="Access denied for this connection.")
+    else:
+        _require_connection_access(datasource, connection_id, current_user)
+    raw_body_payload = (body.payload if body else None) or None
+    if raw_body_payload:
+        payload = _merge_credential_payload(datasource, connection_id, raw_body_payload)
+    else:
+        payload = None
     if not payload and is_workspace_identity_active() and datasource == "databricks" and connection_id == WORKSPACE_CONNECTION_ID:
         payload = get_secret_store().load_secret(datasource, connection_id)
     if not payload:
@@ -573,6 +700,18 @@ async def test_connection(
             ),
             "latency_ms": None,
         }
+    if (
+        result.get("status") == "success"
+        and raw_body_payload
+        and not (datasource == "databricks" and connection_id == WORKSPACE_CONNECTION_ID)
+    ):
+        if is_bi_datasource(datasource):
+            normalized_creds = normalize_bi_credentials(datasource, payload)
+        else:
+            c = get_connector(datasource)
+            normalized_creds = c.normalize(payload) if c else dict(payload)
+        get_secret_store().save_secret(datasource, normalized_creds, connection_id=connection_id)
+        _clear_cached_discovery_list(datasource, connection_id)
     if datasource != "databricks":
         get_connections_store().update_test_result(
             datasource,
@@ -698,7 +837,7 @@ async def test_connection(
         )
 
     _log_connection_audit(
-        _admin,
+        current_user,
         "TEST_CONNECTION",
         connection_id,
         {"datasource": datasource, "status": result["status"]},
@@ -710,11 +849,14 @@ async def test_connection(
 def list_databases(
     datasource: str,
     connection_id: str,
-    _admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """List databases/catalogs for allowlist selection. Requires a successful test first."""
-    if get_connections_store().get_connection(datasource, connection_id) is None:
-        raise HTTPException(status_code=404, detail="Connection not found.")
+    _require_connection_access(datasource, connection_id, current_user)
+    user_scope = _discovery_user_scope(connection_id, current_user)
+    cached_dbs = _get_cached_discovery_list("databases", datasource, connection_id, user_scope)
+    if cached_dbs is not None:
+        return {"datasource": datasource, "connection_id": connection_id, "databases": cached_dbs}
     creds = _get_creds(datasource, connection_id)
     
     # For Databricks, use Unity Catalog API to list catalogs (never full table discovery).
@@ -733,24 +875,36 @@ def list_databases(
 
             for api_path in ("/api/2.1/unity-catalog/catalogs", "/api/2.0/unity-catalog/catalogs"):
                 try:
-                    resp = requests.get(f"{base_url}{api_path}", headers=headers, timeout=20)
-                    if resp.status_code == 200:
+                    raw_catalogs: list[str] = []
+                    params: dict[str, Any] = {}
+                    ok = False
+                    while True:
+                        resp = requests.get(f"{base_url}{api_path}", headers=headers, params=params, timeout=20)
+                        if resp.status_code != 200:
+                            ok = False
+                            logger.warning(
+                                "Databricks catalogs API %s failed (HTTP %s)",
+                                api_path,
+                                resp.status_code,
+                            )
+                            break
+                        ok = True
                         data = resp.json()
-                        catalogs = [
-                            c.get("name")
-                            for c in data.get("catalogs", [])
-                            if isinstance(c, dict) and c.get("name")
-                        ]
+                        for c in data.get("catalogs", []):
+                            if isinstance(c, dict) and c.get("name"):
+                                raw_catalogs.append(str(c["name"]))
+                        next_token = data.get("next_page_token")
+                        if not next_token:
+                            break
+                        params = {"page_token": next_token}
+                    if ok:
+                        catalogs = sorted(set(raw_catalogs))
+                        _set_cached_discovery_list("databases", datasource, connection_id, catalogs, user_scope)
                         return {
                             "datasource": datasource,
                             "connection_id": connection_id,
-                            "databases": sorted(catalogs),
+                            "databases": catalogs,
                         }
-                    logger.warning(
-                        "Databricks catalogs API %s failed (HTTP %s)",
-                        api_path,
-                        resp.status_code,
-                    )
                 except Exception as exc:
                     logger.warning("Databricks catalogs API %s error: %s", api_path, exc)
 
@@ -776,6 +930,7 @@ def list_databases(
                     for row in rows
                     if row and row[name_idx]
                 )
+                _set_cached_discovery_list("databases", datasource, connection_id, catalogs, user_scope)
                 return {
                     "datasource": datasource,
                     "connection_id": connection_id,
@@ -872,17 +1027,21 @@ def list_schemas(
     datasource: str,
     connection_id: str,
     database: str = Query(..., description="Database/catalog name"),
-    _admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """List schemas in a database for allowlist selection."""
-    if get_connections_store().get_connection(datasource, connection_id) is None:
-        raise HTTPException(status_code=404, detail="Connection not found.")
+    _require_connection_access(datasource, connection_id, current_user)
+    user_scope = _discovery_user_scope(connection_id, current_user)
+    schema_cache_extra = f"{database.lower()}:{user_scope}"
+    cached_schemas = _get_cached_discovery_list("schemas", datasource, connection_id, schema_cache_extra)
+    if cached_schemas is not None:
+        return {"datasource": datasource, "connection_id": connection_id, "database": database, "schemas": cached_schemas}
     creds = _get_creds(datasource, connection_id)
 
     # For Databricks, list schemas in the catalog
     if datasource.lower() == "databricks":
         try:
-            from app.services.databricks_api import _normalize_hostname
+            from app.services.databricks_api import _normalize_hostname, _safe_sql_ident
             import requests
             
             host = creds.get("host") or creds.get("server_hostname")
@@ -894,17 +1053,51 @@ def list_schemas(
             headers = {"Authorization": f"Bearer {token}"}
             
             schemas_url = f"{base_url}/api/2.1/unity-catalog/schemas"
-            params = {"catalog_name": database}
-            resp = requests.get(schemas_url, headers=headers, params=params, timeout=15)
-            if resp.status_code == 200:
+            params: dict[str, Any] = {"catalog_name": database}
+            raw_schemas: list[str] = []
+            rest_ok = False
+            while True:
+                resp = requests.get(schemas_url, headers=headers, params=params, timeout=15)
+                if resp.status_code != 200:
+                    rest_ok = False
+                    logger.warning(f"Databricks schemas API failed (HTTP {resp.status_code}), falling back to SQL SHOW SCHEMAS")
+                    break
+                rest_ok = True
                 data = resp.json()
-                schemas = [s.get("name") for s in data.get("schemas", []) if s.get("name")]
-                return {"datasource": datasource, "connection_id": connection_id, "schemas": sorted(schemas)}
-            
-            # Fallback to general discovery if API fails
-            logger.warning(f"Databricks schemas API failed (HTTP {resp.status_code}), falling back to table discovery")
+                for s in data.get("schemas", []):
+                    if isinstance(s, dict) and s.get("name"):
+                        raw_schemas.append(str(s["name"]))
+                next_token = data.get("next_page_token")
+                if not next_token:
+                    break
+                params = {"catalog_name": database, "page_token": next_token}
+            if rest_ok:
+                schemas = sorted(set(raw_schemas))
+                _set_cached_discovery_list("schemas", datasource, connection_id, schemas, schema_cache_extra)
+                return {"datasource": datasource, "connection_id": connection_id, "schemas": schemas}
+
+            from app.services.integrations.databricks import normalize_databricks_payload
+            from databricks import sql  # type: ignore
+
+            p = normalize_databricks_payload(creds)
+            with sql.connect(
+                server_hostname=p["server_hostname"],
+                http_path=p.get("http_path") or "",
+                access_token=p["access_token"],
+            ) as conn:
+                with conn.cursor() as cur:
+                    cur.execute(f"SHOW SCHEMAS IN {_safe_sql_ident(database)}")
+                    rows = cur.fetchall()
+                    cols = [str(col[0]).lower() for col in (cur.description or [])]
+            name_idx = cols.index("databasename") if "databasename" in cols else 0
+            schemas = sorted(
+                {str(row[name_idx]) for row in rows if row and len(row) > name_idx and row[name_idx]}
+            )
+            _set_cached_discovery_list("schemas", datasource, connection_id, schemas, schema_cache_extra)
+            return {"datasource": datasource, "connection_id": connection_id, "database": database, "schemas": schemas}
         except Exception as e:
             logger.error(f"Failed to list Databricks schemas: {e}")
+            return {"datasource": datasource, "connection_id": connection_id, "database": database, "schemas": []}
 
     # For Snowflake, query schemas directly
     if datasource.lower() == "snowflake":
@@ -998,15 +1191,23 @@ def list_tables(
     connection_id: str,
     database: str = Query(..., description="Database/catalog name"),
     schema: str | None = Query(None, description="Optional schema name to filter tables"),
-    _admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """List tables in a database (and optionally a schema) for scope UI."""
-    if get_connections_store().get_connection(datasource, connection_id) is None:
-        raise HTTPException(status_code=404, detail="Connection not found.")
+    _require_connection_access(datasource, connection_id, current_user)
     creds = _get_creds(datasource, connection_id)
-    discovery = _discover_tables(datasource, creds, schema, database=database)
+    user_scope = _discovery_user_scope(connection_id, current_user)
+    cache_id = f"{datasource}:{connection_id}:{user_scope}" if user_scope else f"{datasource}:{connection_id}"
+    discovery = _discover_tables(
+        datasource,
+        creds,
+        schema,
+        database=database,
+        cache_key=cache_id,
+    )
     tables = discovery.get("tables", [])
     out: list[str] = []
+    items: list[dict[str, Any]] = []
     for t in tables:
         db = (t.get("catalog") or t.get("database") or "").strip()
         if not db or db.lower() != database.lower():
@@ -1019,23 +1220,24 @@ def list_tables(
             name = name.split(".")[-1]
         if name:
             out.append(name)
-    
-    # Unique tables across all discovered ones
-    unique_tables = {t.get("table_name") for t in tables if t.get("table_name")}
-    total_count = len(unique_tables)
-    
-    # Cache the count in connection metadata for the dashboard KPI
-    try:
-        get_connections_store().update_inventory_count(datasource, connection_id, total_count)
-    except Exception as e:
-        logger.warning(f"Failed to update connection inventory count: {e}")
+            items.append(
+                {
+                    "name": name,
+                    "database": db,
+                    "schema": sch or (schema or ""),
+                    "table_type": str(t.get("table_type") or t.get("type") or "TABLE"),
+                    "owner": t.get("owner"),
+                }
+            )
 
+    items.sort(key=lambda item: item["name"])
     return {
         "datasource": datasource,
         "connection_id": connection_id,
         "database": database,
         "schema": schema,
         "tables": sorted(out),
+        "items": items,
         "count": len(out),
     }
 
@@ -1447,16 +1649,17 @@ async def looker_studio_oauth_callback(
 def get_scope(
     datasource: str,
     connection_id: str,
-    _admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Get saved scope (allowed databases/schemas)."""
+    _require_connection_access(datasource, connection_id, current_user)
     scope = get_connections_store().get_scope(datasource, connection_id)
     if not scope:
         raise HTTPException(status_code=404, detail="Connection not found.")
 
     from app.services.audit_service import audit_service
     audit_service.log_config_change(
-        user=_admin,
+        user=current_user,
         action="UPDATE_SCOPE",
         resource_type="CONNECTION",
         resource_id=connection_id,
@@ -1470,9 +1673,10 @@ def put_scope(
     datasource: str,
     connection_id: str,
     body: ScopePayload,
-    _admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Save scope (allowed databases/schemas)."""
+    _require_connection_access(datasource, connection_id, current_user)
     scope = get_connections_store().save_scope(
         datasource,
         connection_id,
@@ -1487,6 +1691,9 @@ def put_scope(
         raise HTTPException(status_code=404, detail="Connection not found.")
 
     try:
+        from app.services.cache.metadata import get_metadata_cache_service
+
+        get_metadata_cache_service().invalidate_prefix(f"discovery:{datasource}:{connection_id}")
         get_connections_store().update_catalog_metadata(
             datasource,
             connection_id,
@@ -1497,7 +1704,7 @@ def put_scope(
 
     from app.services.audit_service import audit_service
     audit_service.log_config_change(
-        user=_admin,
+        user=current_user,
         action="UPDATE_SCOPE",
         resource_type="CONNECTION",
         resource_id=connection_id,
@@ -1551,6 +1758,17 @@ def get_visible_tables(
     scoped_conn["allowed_schemas"] = sorted(
         set(conn.get("allowed_schemas") or []) | user_scope_schema_keys
     )
+
+    from app.services.catalog.connection_scope_filter import workspace_native_requires_scope
+
+    if workspace_native_requires_scope(scoped_conn):
+        return {
+            "datasource": datasource,
+            "connection_id": connection_id,
+            "tables": [],
+            "count": 0,
+            "message": "Select catalogs, schemas, or tables in Integrations -> Scope first.",
+        }
 
     from app.services.catalog.scoped_discovery_service import discover_tables_for_connection
 
@@ -1613,9 +1831,10 @@ def get_visible_tables(
 def activate_connection(
     datasource: str,
     connection_id: str,
-    _admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Set this connection as the active default for the datasource."""
+    _require_connection_access(datasource, connection_id, current_user)
     from app.core.config import get_settings
     env = get_settings().environment.value
     get_connections_store().set_active_connection(datasource, env, connection_id)
@@ -1625,7 +1844,7 @@ def activate_connection(
 
     from app.services.audit_service import audit_service
     audit_service.log_config_change(
-        user=_admin,
+        user=current_user,
         action="ACTIVATE_CONNECTION",
         resource_type="CONNECTION",
         resource_id=connection_id,
@@ -1638,19 +1857,24 @@ def activate_connection(
 def deactivate_connection(
     datasource: str,
     connection_id: str,
-    _admin: User = Depends(require_super_admin),
+    current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Deactivate this connection."""
+    _require_connection_access(datasource, connection_id, current_user)
     from app.core.config import get_settings
     env = get_settings().environment.value
-    get_connections_store().set_active_connection(datasource, env, None)
-    conn = get_connections_store().get_connection(datasource, connection_id)
+    store = get_connections_store()
+    if hasattr(store, "deactivate_connection_by_id"):
+        conn = store.deactivate_connection_by_id(datasource, connection_id)
+    else:
+        store.set_active_connection(datasource, env, None)
+        conn = store.get_connection(datasource, connection_id)
     if not conn:
         raise HTTPException(status_code=404, detail="Connection not found.")
 
     from app.services.audit_service import audit_service
     audit_service.log_config_change(
-        user=_admin,
+        user=current_user,
         action="DEACTIVATE_CONNECTION",
         resource_type="CONNECTION",
         resource_id=connection_id,

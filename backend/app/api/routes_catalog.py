@@ -15,6 +15,7 @@ from app.services.catalog.catalog_scanner_service import (
 from app.services.catalog.connection_scope_filter import (
     is_table_in_connection_scope,
     table_fqn_from_row,
+    workspace_native_requires_scope,
 )
 from app.services.catalog.rbac_filter import filter_catalog_rows_for_user
 from app.services.platform.catalog_stores import get_catalog_inventory_store, get_catalog_scan_run_store
@@ -206,6 +207,17 @@ def get_catalog_summary(
     _require_connection_access(current_user, datasource, connection_id, conn_name)
 
     if datasource.lower() == "databricks":
+        if workspace_native_requires_scope(conn):
+            return {
+                "datasource": datasource,
+                "connection_id": connection_id,
+                "connection_name": conn_name,
+                "table_count": 0,
+                "inventory_table_count": 0,
+                "last_discovered_at": conn.get("catalog_last_discovered_at"),
+                "catalog_scan_status": "scope_required",
+                "test_status": conn.get("test_status"),
+            }
         live_rows = _live_catalog_rows_for_connection(
             datasource, connection_id, conn, current_user, conn_name, 10000
         )
@@ -267,6 +279,16 @@ def list_catalog_tables(
 
     env = get_settings().environment.value
     if datasource.lower() == "databricks":
+        if workspace_native_requires_scope(conn):
+            return {
+                "datasource": datasource,
+                "connection_id": connection_id,
+                "tables": [],
+                "count": 0,
+                "scope_required": True,
+                "access_filtered": not RbacScopeService.is_super_admin(current_user),
+                "last_discovered_at": conn.get("catalog_last_discovered_at"),
+            }
         try:
             inv_rows = inventory_store.list_by_connection(
                 connection_id, datasource, active_only=True, limit=limit

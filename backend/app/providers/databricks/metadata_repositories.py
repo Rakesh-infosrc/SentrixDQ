@@ -2,14 +2,18 @@
 
 from __future__ import annotations
 
+import logging
 from datetime import datetime, timezone
 from typing import Any
+from uuid import uuid4
 
 from app.domain.access_models import AccessRequest, AccessRequestStatus, GrantedScope
 from app.domain.correlation_models import CorrelationGroup
 from app.domain.incident_models import ActivityType, Incident, IncidentNote, TimelineEvent
 from app.domain.observability_models import App, Team
 from app.providers.databricks.delta_store import DatabricksDeltaStore, store_for_connection
+
+logger = logging.getLogger(__name__)
 
 
 def _doc(model: Any) -> dict[str, Any]:
@@ -245,7 +249,15 @@ class DatabricksAccessRepository:
     def list_active_grants_for_user(self, user_id: str) -> list[GrantedScope]:
         active: list[GrantedScope] = []
         now = datetime.now(timezone.utc)
-        for doc in self._grants.list():
+        try:
+            from app.providers.databricks.ddl import ensure_table
+
+            ensure_table(self._grants.client, self._grants.catalog, "control", "granted_scopes")
+            docs = self._grants.list()
+        except Exception as exc:
+            logger.warning("[access-repo] unable to query granted_scopes: %s", exc)
+            return []
+        for doc in docs:
             if doc.get("user_id") != user_id or not doc.get("is_active", True):
                 continue
             grant = GrantedScope.model_validate(doc)
@@ -274,12 +286,15 @@ class DatabricksIncidentRepository:
         self._groups = DatabricksDeltaStore("results", "incidents", key_column="incident_id")
 
     def _list_docs(self, connection_id: str | list[str] | None = None) -> list[dict[str, Any]]:
-        from app.providers.databricks.connection_registry import normalize_scope_connection_ids
-
         if connection_id and connection_id != "all":
             ids = connection_id if isinstance(connection_id, list) else [connection_id]
         else:
-            ids = normalize_scope_connection_ids(None)
+            try:
+                from app.providers.databricks.results_repository import _discover_connection_ids
+
+                ids = _discover_connection_ids("databricks")
+            except Exception:
+                ids = []
         merged: list[dict[str, Any]] = []
         seen: set[str] = set()
         for cid in ids:
@@ -287,19 +302,27 @@ class DatabricksIncidentRepository:
                 store = store_for_connection(str(cid), "results", "incidents", key_column="incident_id")
                 for doc in store.list():
                     incident_id = str(doc.get("incident_id") or "")
-                    if incident_id and incident_id not in seen:
+                    if incident_id and not incident_id.startswith("GROUP--") and incident_id not in seen:
                         seen.add(incident_id)
                         merged.append(doc)
             except Exception:
                 continue
-        if not merged and not ids:
-            try:
-                merged = self._incidents.list()
-            except Exception:
-                merged = []
+        try:
+            for doc in self._incidents.list():
+                incident_id = str(doc.get("incident_id") or "")
+                if incident_id and not incident_id.startswith("GROUP--") and incident_id not in seen:
+                    seen.add(incident_id)
+                    merged.append(doc)
+        except Exception:
+            pass
         return merged
 
     def create_incident(self, incident: Incident) -> Incident:
+        if not (incident.incident_id or "").strip():
+            year = datetime.now(timezone.utc).year
+            incident = incident.model_copy(
+                update={"incident_id": f"INC-{year}-{uuid4().hex[:6].upper()}"}
+            )
         self._save(incident)
         return incident
 
@@ -380,13 +403,23 @@ class DatabricksIncidentRepository:
         self,
         table_name: str,
         datasource: str,
-        rule_id: str,
+        rule_id: str | None = None,
         *,
         connection_id: str | None = None,
+        app_id: str | None = None,
+        failure_source: str | None = None,
     ) -> Incident | None:
         for incident in self.list_incidents(table_name=table_name, datasource=datasource):
-            if incident.rule_id == rule_id and (not connection_id or incident.connection_id == connection_id):
-                return incident
+            status_val = incident.status.value if hasattr(incident.status, "value") else str(incident.status)
+            if status_val in {"RESOLVED", "CLOSED"}:
+                continue
+            if connection_id and incident.connection_id != connection_id:
+                continue
+            if rule_id and incident.rule_id != rule_id:
+                continue
+            if app_id and incident.app_id and incident.app_id != app_id:
+                continue
+            return incident
         return None
 
     def list_recent_for_asset(

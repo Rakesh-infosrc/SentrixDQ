@@ -7,11 +7,13 @@ import { Label } from "@/components/ui/label";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Switch } from "@/components/ui/switch";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { toast } from "@/hooks/use-toast";
 import { apiDelete, apiGet, apiPostJson } from "@/lib/api";
 import { cn } from "@/lib/utils";
 import { BellMicroIcon, RefreshMicroIcon, AnalyticsChartCardIcon } from "@/components/icons/CustomIcons";
-import { Bell, CheckCircle2, Plus, RefreshCw, ShieldAlert, Trash2, XCircle, Zap } from "lucide-react";
+import { IncidentsRemediationPanel } from "@/components/alerts/IncidentsRemediationPanel";
+import { Bell, CheckCircle2, History, Plus, RefreshCw, ShieldAlert, Trash2, XCircle, Zap } from "lucide-react";
 
 type ActionItem = {
   action_id: string;
@@ -63,6 +65,22 @@ export default function AlertsCenter() {
     refetchInterval: 30_000,
   });
 
+  const auditQuery = useQuery({
+    queryKey: ["dq_incidents_audit_log"],
+    queryFn: () =>
+      apiGet<{
+        items: Array<{
+          audit_id: string;
+          username: string;
+          action: string;
+          object_type: string;
+          object_id: string;
+          details: string;
+          timestamp: string;
+        }>;
+      }>("/incidents/v2/audit?limit=100"),
+  });
+
   const saveMut = useMutation({
     mutationFn: () =>
       apiPostJson<ActionItem>("/actions", {
@@ -97,14 +115,14 @@ export default function AlertsCenter() {
           <h1 className="text-2xl font-bold tracking-tight flex items-center gap-2.5">
             <AnalyticsChartCardIcon className="h-8 w-8" />
             <span>Alerts &amp; Quality Gates</span>
-            <BellMicroIcon className="h-5 w-5 text-sky-600" active={firedCount > 0} />
+            <BellMicroIcon className="h-5 w-5 text-red-500" active={firedCount > 0} />
           </h1>
           <p className="text-sm text-muted-foreground mt-1">
             Configure organization-wide notification channels, suppression policies, and CI/CD / orchestrator pipeline gates.
           </p>
         </div>
-        <Button variant="outline" size="sm" className="rounded-full px-4 gap-2" onClick={() => { void actionsQuery.refetch(); void eventsQuery.refetch(); }}>
-          <RefreshMicroIcon className="h-3.5 w-3.5" spinning={actionsQuery.isFetching || eventsQuery.isFetching} />
+        <Button variant="outline" size="sm" className="rounded-full px-4 gap-2" onClick={() => { void actionsQuery.refetch(); void eventsQuery.refetch(); void auditQuery.refetch(); }}>
+          <RefreshMicroIcon className="h-3.5 w-3.5" spinning={actionsQuery.isFetching || eventsQuery.isFetching || auditQuery.isFetching} />
           Refresh
         </Button>
       </div>
@@ -151,7 +169,21 @@ export default function AlertsCenter() {
         </Card>
       </div>
 
-      {/* Create Global / Table Policy */}
+      <Tabs defaultValue="policies" className="space-y-4">
+        <TabsList className="bg-slate-100/90 p-1 rounded-full border border-slate-200/70">
+          <TabsTrigger value="policies" className="rounded-full px-4 text-xs font-semibold data-[state=active]:bg-slate-900 data-[state=active]:text-white">
+            Alert Policies &amp; Gates
+          </TabsTrigger>
+          <TabsTrigger value="incidents" className="rounded-full px-4 text-xs font-semibold data-[state=active]:bg-slate-900 data-[state=active]:text-white">
+            Incidents &amp; Remediation
+          </TabsTrigger>
+          <TabsTrigger value="audit" className="rounded-full px-4 text-xs font-semibold data-[state=active]:bg-slate-900 data-[state=active]:text-white">
+            Audit History
+          </TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="policies" className="space-y-6">
+          {/* Create Global / Table Policy */}
       <Card>
         <CardHeader className="pb-3">
           <CardTitle className="text-sm flex items-center gap-2">
@@ -322,6 +354,48 @@ export default function AlertsCenter() {
           </CardContent>
         </Card>
       </div>
+        </TabsContent>
+
+        <TabsContent value="incidents">
+          <IncidentsRemediationPanel />
+        </TabsContent>
+
+        <TabsContent value="audit">
+          <Card>
+            <CardHeader className="pb-2">
+              <CardTitle className="text-sm flex items-center gap-2">
+                <History className="h-4 w-4 text-sky-600" />
+                Alerts, Incidents &amp; Remediation Audit History
+              </CardTitle>
+            </CardHeader>
+            <CardContent>
+              {(auditQuery.data?.items ?? []).length === 0 ? (
+                <div className="text-xs text-muted-foreground py-8 text-center">
+                  No audit events recorded yet.
+                </div>
+              ) : (
+                <div className="divide-y rounded-md border max-h-[480px] overflow-y-auto">
+                  {(auditQuery.data?.items ?? []).map((row) => (
+                    <div key={row.audit_id} className="p-3 text-xs flex items-start justify-between gap-3">
+                      <div className="space-y-0.5 min-w-0">
+                        <div className="flex items-center gap-2 flex-wrap">
+                          <Badge variant="outline" className="text-[10px] font-mono">{row.action}</Badge>
+                          <span className="font-semibold text-slate-800">{row.object_type}: {row.object_id}</span>
+                          <span className="text-muted-foreground">by {row.username}</span>
+                        </div>
+                        {row.details && <div className="text-[11px] text-muted-foreground truncate">{row.details}</div>}
+                      </div>
+                      <span className="text-[10px] text-muted-foreground shrink-0">
+                        {row.timestamp ? new Date(row.timestamp).toLocaleString() : ""}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </CardContent>
+          </Card>
+        </TabsContent>
+      </Tabs>
     </main>
   );
 }

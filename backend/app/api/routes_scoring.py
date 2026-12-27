@@ -14,7 +14,7 @@ from app.core.config import get_settings
 from app.domain.models import DatasourceType
 from app.services.config_store import load_table_config
 from app.services.platform.store_factory import get_results_store
-from app.services.results_store import get_table_history, get_score_history
+from app.services.results_store import get_table_history, get_score_history as fetch_score_history
 from app.core.dependencies import get_current_user
 from app.domain.auth_models import User
 from app.services.rbac_scope_service import RbacScopeService
@@ -39,11 +39,12 @@ def _parse_ts(ts_raw: Any) -> datetime | None:
 def get_latest_score(
     datasource: DatasourceType,
     table_name: str,
+    connection_id: str | None = Query(None),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     ds = datasource.value if hasattr(datasource, "value") else str(datasource)
     if not RbacScopeService.is_super_admin(current_user):
-        if not RbacScopeService.table_allowed(current_user, ds, None, None, table_name):
+        if not RbacScopeService.table_allowed(current_user, ds, connection_id, None, table_name):
             raise HTTPException(status_code=403, detail=f"Access to table '{table_name}' is not allowed.")
     """
     Returns latest table score and denominators for the table.
@@ -55,7 +56,7 @@ def get_latest_score(
     latest: dict[str, Any] | None = None
     if settings.enable_s3_history:
         try:
-            history = get_results_store().read_last_n_days(env, ds, table_name, days=3)
+            history = get_results_store().read_last_n_days(env, ds, table_name, days=3, connection_id=connection_id)
             if history:
                 latest = history[0]
         except Exception:
@@ -64,11 +65,11 @@ def get_latest_score(
 
     if latest is None:
         if (settings.platform or "").lower() == "databricks":
-            score_rows = get_score_history(ds, table_name, days=3)
+            score_rows = fetch_score_history(ds, table_name, days=30, connection_id=connection_id)
             if score_rows:
-                latest = score_rows[0]
+                latest = dict(score_rows[0])
         if latest is None:
-            table_history = get_table_history(ds, table_name, days=3)
+            table_history = get_table_history(ds, table_name, days=30, connection_id=connection_id)
             if table_history:
                 row = table_history[0]
                 latest = {
@@ -83,6 +84,27 @@ def get_latest_score(
 
     if not latest:
         raise HTTPException(status_code=404, detail="No execution found for this table.")
+
+    if (
+        not latest.get("metric_scores")
+        and not latest.get("severity_scores")
+        and not latest.get("score_denominators")
+        and latest.get("execution_id")
+    ):
+        try:
+            from app.services.results_store import get_run
+
+            run_row, rule_rows = get_run(str(latest["execution_id"]))
+            if run_row and isinstance(run_row.get("metadata"), dict):
+                meta = run_row["metadata"]
+                latest["table_score"] = latest.get("table_score") or meta.get("table_score")
+                latest["metric_scores"] = meta.get("metric_scores") or {}
+                latest["severity_scores"] = meta.get("severity_scores") or {}
+                latest["score_denominators"] = meta.get("score_denominators") or {}
+            if not latest.get("score_denominators") and rule_rows:
+                latest["score_denominators"] = {"total_active_rules": len(rule_rows)}
+        except Exception:
+            pass
 
     execution_ts = _parse_ts(latest.get("execution_ts"))
     denom = latest.get("score_denominators") or {}
@@ -101,11 +123,12 @@ def get_score_history(
     datasource: DatasourceType,
     table_name: str,
     days: int = Query(7, ge=1, le=90),
+    connection_id: str | None = Query(None),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     ds = datasource.value if hasattr(datasource, "value") else str(datasource)
     if not RbacScopeService.is_super_admin(current_user):
-        if not RbacScopeService.table_allowed(current_user, ds, None, None, table_name):
+        if not RbacScopeService.table_allowed(current_user, ds, connection_id, None, table_name):
             raise HTTPException(status_code=403, detail=f"Access to table '{table_name}' is not allowed.")
     """
     Returns chart series: one point per day with table_score and severity breakdown.
@@ -117,17 +140,17 @@ def get_score_history(
     raw: list[dict[str, Any]] = []
     if settings.enable_s3_history:
         try:
-            raw = get_results_store().read_last_n_days(env, ds, table_name, days=days)
+            raw = get_results_store().read_last_n_days(env, ds, table_name, days=days, connection_id=connection_id)
         except Exception:
             # Fall back to SQLite if S3 fails
-            raw = get_table_history(ds, table_name, days=days)
+            raw = get_table_history(ds, table_name, days=days, connection_id=connection_id)
             for r in raw:
                 r["execution_ts"] = r.get("ts")
                 meta = r.get("metadata") or {}
                 r["table_score"] = meta.get("table_score")
                 r["severity_scores"] = meta.get("severity_scores")
     else:
-        raw = get_table_history(ds, table_name, days=days)
+        raw = get_table_history(ds, table_name, days=days, connection_id=connection_id)
         for r in raw:
             r["execution_ts"] = r.get("ts")
             meta = r.get("metadata") or {}
@@ -156,11 +179,12 @@ def get_dashboard_data(
     datasource: DatasourceType,
     table_name: str,
     days: int = Query(7, ge=1, le=90),
+    connection_id: str | None = Query(None),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     ds_val = datasource.value if hasattr(datasource, "value") else str(datasource)
     if not RbacScopeService.is_super_admin(current_user):
-        if not RbacScopeService.table_allowed(current_user, ds_val, None, None, table_name):
+        if not RbacScopeService.table_allowed(current_user, ds_val, connection_id, None, table_name):
             raise HTTPException(status_code=403, detail=f"Access to table '{table_name}' is not allowed.")
     """
     Combined endpoint that returns latest score, score history, and rules scores in one call.
@@ -174,14 +198,14 @@ def get_dashboard_data(
     latest_run: dict[str, Any] | None = None
     if settings.enable_s3_history:
         try:
-            history = get_results_store().read_last_n_days(env, ds, table_name, days=max(days, 3))
+            history = get_results_store().read_last_n_days(env, ds, table_name, days=max(days, 3), connection_id=connection_id)
             if history:
                 latest_run = history[0]
         except Exception:
             pass
     
     if latest_run is None:
-        sqlite_history = get_table_history(ds, table_name, days=max(days, 3))
+        sqlite_history = get_table_history(ds, table_name, days=max(days, 3), connection_id=connection_id)
         if sqlite_history:
             row = sqlite_history[0]
             latest_run = {
@@ -212,16 +236,16 @@ def get_dashboard_data(
     raw: list[dict[str, Any]] = []
     if settings.enable_s3_history:
         try:
-            raw = get_results_store().read_last_n_days(env, ds, table_name, days=days)
+            raw = get_results_store().read_last_n_days(env, ds, table_name, days=days, connection_id=connection_id)
         except Exception:
-            raw = get_table_history(ds, table_name, days=days)
+            raw = get_table_history(ds, table_name, days=days, connection_id=connection_id)
             for r in raw:
                 r["execution_ts"] = r.get("ts")
                 meta = r.get("metadata") or {}
                 r["table_score"] = meta.get("table_score")
                 r["severity_scores"] = meta.get("severity_scores")
     else:
-        raw = get_table_history(ds, table_name, days=days)
+        raw = get_table_history(ds, table_name, days=days, connection_id=connection_id)
         for r in raw:
             r["execution_ts"] = r.get("ts")
             meta = r.get("metadata") or {}
@@ -287,7 +311,7 @@ def get_dashboard_data(
                     r["total_count"] = orig.get("total_count")
 
             # Enrich with config
-            cfg = load_table_config(datasource, table_name)
+            cfg = load_table_config(datasource, table_name, connection_id=connection_id)
             rules_by_id = {r.rule_id: r for r in (cfg.rules if cfg else [])} if cfg else {}
 
             out_rules: list[dict[str, Any]] = []
@@ -343,11 +367,12 @@ def get_dashboard_data(
 def get_rules_scores_latest(
     datasource: DatasourceType,
     table_name: str,
+    connection_id: str | None = Query(None),
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     ds = datasource.value if hasattr(datasource, "value") else str(datasource)
     if not RbacScopeService.is_super_admin(current_user):
-        if not RbacScopeService.table_allowed(current_user, ds, None, None, table_name):
+        if not RbacScopeService.table_allowed(current_user, ds, connection_id, None, table_name):
             raise HTTPException(status_code=403, detail=f"Access to table '{table_name}' is not allowed.")
     """
     Returns per-rule scores from the latest execution: rule_id, rule_score, status, severity, metric_group, etc.
@@ -367,7 +392,7 @@ def get_rules_scores_latest(
             # Fall back to SQLite if S3 fails
             pass
     if latest_run is None:
-        sqlite_history = get_table_history(ds, table_name, days=3)
+        sqlite_history = get_table_history(ds, table_name, days=30, connection_id=connection_id)
         if sqlite_history:
             latest_run = {"execution_id": sqlite_history[0].get("execution_id"), "execution_ts": sqlite_history[0].get("ts")}
 
@@ -418,7 +443,7 @@ def get_rules_scores_latest(
             r["total_count"] = orig.get("total_count")
 
     # Enrich with config (severity, metric_group)
-    cfg = load_table_config(datasource, table_name)
+    cfg = load_table_config(datasource, table_name, connection_id=connection_id)
     rules_by_id = {r.rule_id: r for r in (cfg.rules if cfg else [])} if cfg else {}
 
     last_ts_iso = execution_ts.isoformat()

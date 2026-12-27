@@ -1,3 +1,4 @@
+import type { ComponentType } from "react";
 import { NavLink } from "@/components/NavLink";
 import {
   Sidebar,
@@ -11,27 +12,146 @@ import {
   SidebarFooter,
   useSidebar,
 } from "@/components/ui/sidebar";
-import { BarChart3, Bell, Database, Link2, ChevronLeft, LogOut, Sparkles } from "lucide-react";
+import { ChevronLeft, LogOut, ShieldCheck } from "lucide-react";
+import { SentrixLogo } from "@/components/icons/SentrixLogo";
 import { useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 
+function MultiColorBarChartIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <path
+        d="M3 3v18h18"
+        stroke="#64748B"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <rect x="7" y="11" width="3" height="7" rx="1" fill="#3B82F6" />
+      <rect x="12" y="6" width="3" height="12" rx="1" fill="#22C55E" />
+      <rect x="17" y="9" width="3" height="9" rx="1" fill="#F59E0B" />
+    </svg>
+  );
+}
+
+function GrassGreenCatalogIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <ellipse cx="12" cy="5" rx="9" ry="3" fill="rgba(22, 163, 74, 0.14)" stroke="#16A34A" strokeWidth="2" />
+      <path d="M3 5v14a9 3 0 0 0 18 0V5" stroke="#16A34A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+      <path d="M3 12a9 3 0 0 0 18 0" stroke="#16A34A" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" />
+    </svg>
+  );
+}
+
+function RedAlertsIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <path
+        d="M6 8a6 6 0 0 1 12 0c0 7 3 9 3 9H3s3-2 3-9"
+        fill="rgba(239, 68, 68, 0.14)"
+        stroke="#EF4444"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M10.3 21a1.94 1.94 0 0 0 3.4 0"
+        stroke="#EF4444"
+        strokeWidth="2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function GoldIntegrationsIcon({ className }: { className?: string }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+      className={className}
+      aria-hidden="true"
+    >
+      <path
+        d="M9 17H7A5 5 0 0 1 7 7h2"
+        stroke="#EAB308"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <path
+        d="M15 7h2a5 5 0 1 1 0 10h-2"
+        stroke="#EAB308"
+        strokeWidth="2.2"
+        strokeLinecap="round"
+        strokeLinejoin="round"
+      />
+      <line x1="8" y1="12" x2="16" y2="12" stroke="#EAB308" strokeWidth="2.2" strokeLinecap="round" />
+    </svg>
+  );
+}
+
 type NavItem = {
   title: string;
   url: string;
-  icon: typeof BarChart3;
+  icon: ComponentType<{ className?: string }>;
 };
 
 const menuGroups: { label: string; items: NavItem[] }[] = [
   {
     label: "Platform",
     items: [
-      { title: "Dashboard", url: "/dashboard", icon: BarChart3 },
-      { title: "Asset Catalog", url: "/tables", icon: Database },
-      { title: "Alerts & Gates", url: "/alerts", icon: Bell },
-      { title: "Integrations", url: "/integrations", icon: Link2 },
+      {
+        title: "Dashboard",
+        url: "/dashboard",
+        icon: MultiColorBarChartIcon,
+      },
+      {
+        title: "Asset Catalog",
+        url: "/tables",
+        icon: GrassGreenCatalogIcon,
+      },
+      {
+        title: "Alerts & Gates",
+        url: "/alerts",
+        icon: RedAlertsIcon,
+      },
+      {
+        title: "Integrations",
+        url: "/integrations",
+        icon: GoldIntegrationsIcon,
+      },
+      {
+        title: "Governance & RBAC",
+        url: "/governance",
+        icon: ({ className }: { className?: string }) => (
+          <ShieldCheck className={cn("text-indigo-600", className)} />
+        ),
+      },
     ],
   },
 ];
@@ -45,11 +165,8 @@ export function AppSidebar() {
   const location = useLocation();
   const navigate = useNavigate();
   const currentPath = location.pathname;
-  const { user, logout, isWorkspaceNative } = useAuth();
-  const navGroups = menuGroups.map((group) => ({
-    ...group,
-    items: group.items.filter((item) => !(isWorkspaceNative && item.url === "/integrations")),
-  }));
+  const { user, logout } = useAuth();
+  const navGroups = menuGroups;
 
   return (
     <Sidebar collapsible="icon" variant="sidebar" className="border-r border-slate-200/70 bg-white/90 backdrop-blur-xl">
@@ -70,12 +187,10 @@ export function AppSidebar() {
             }
           }}
         >
-          <div className="h-8 w-8 rounded-full bg-gradient-to-br from-sky-400 via-cyan-500 to-slate-900 flex items-center justify-center shrink-0 shadow-md shadow-sky-500/20 group-hover:scale-105 transition-transform">
-            <Sparkles className="h-4 w-4 text-white" />
-          </div>
+          <SentrixLogo className="h-8 w-8 rounded-xl shadow-md shadow-sky-500/20 group-hover:scale-105 transition-transform" />
           {!collapsed && (
             <div className="flex flex-col min-w-0 animate-in fade-in slide-in-from-left-1">
-              <span className="text-sm font-bold text-slate-900 leading-none tracking-tight truncate">Data Sentinel</span>
+              <span className="text-sm font-bold text-slate-900 leading-none tracking-tight truncate">SentrixDQ</span>
               <span className="text-[10px] text-sky-600 font-bold uppercase tracking-widest mt-0.5 truncate">DQ Observability</span>
             </div>
           )}
@@ -120,7 +235,7 @@ export function AppSidebar() {
                       )}
                     >
                       <NavLink to={item.url} end className="flex items-center gap-3 w-full">
-                        <item.icon className={cn("h-4 w-4 shrink-0", isActive ? "text-sky-300" : "text-slate-400")} />
+                        <item.icon className="h-4 w-4 shrink-0" />
                         {!collapsed && <span className="text-[13px]">{item.title}</span>}
                       </NavLink>
                     </SidebarMenuButton>

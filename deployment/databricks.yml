@@ -1,4 +1,4 @@
-# Databricks Asset Bundle — Data Sentinel App
+# Databricks Asset Bundle — SentrixDQ App
 # Deploy from repository root:
 #   databricks bundle validate -f deployment/databricks.yml
 #   databricks bundle deploy -f deployment/databricks.yml -t dev
@@ -27,7 +27,7 @@ resources:
   apps:
     data_sentinel:
       name: ${var.app_name}
-      description: Data Sentinel — Data Quality observability for Unity Catalog
+      description: SentrixDQ — Data Quality observability for Unity Catalog
       source_code_path: ..
 
   jobs:

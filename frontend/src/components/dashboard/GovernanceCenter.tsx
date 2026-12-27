@@ -23,6 +23,7 @@ import { Progress } from "@/components/ui/progress";
 import { useAuth } from "@/contexts/AuthContext";
 import { DASHBOARD_ASSETS_ONLY } from "@/lib/demo-config";
 import { DownloadMicroIcon } from "@/components/icons/CustomIcons";
+import { downloadCsv } from "@/lib/export-utils";
 
 const SLATimer = ({ incident }: { incident: any }) => {
     if (!incident) return null;
@@ -257,7 +258,7 @@ export function GovernanceCenter({
         return <CheckCircle2 className="h-4 w-4 text-emerald-500" />;
     };
 
-    const colSpan = assetsOnly ? 5 : 8;
+    const colSpan = assetsOnly ? 6 : 9;
 
     return (
         <div className="flex flex-col gap-4 animate-in fade-in slide-in-from-bottom-2 duration-500">
@@ -274,7 +275,7 @@ export function GovernanceCenter({
                                         Tables: {govData.summary.total_tables || 0}
                                     </Badge>
                                     <Badge variant="secondary" className="rounded-full text-[10px] font-semibold bg-slate-100 text-slate-700 border-slate-200/70">
-                                        Failure Tables: {govData.summary.monitored_tables || 0}
+                                        Failing: {(govData.summary as any).failure_tables ?? 0}
                                     </Badge>
                                     <Badge variant="secondary" className={cn("rounded-full text-[10px] font-semibold", 
                                         ((govData.summary.monitored_tables || 0) / (govData.summary.total_tables || 1)) >= 0.8 ? "pill-excellent" : "pill-warning"
@@ -305,23 +306,36 @@ export function GovernanceCenter({
                             className="h-8 px-3.5 rounded-full text-xs font-semibold gap-1.5 border-slate-200/80 hover:bg-slate-50"
                             disabled={filteredAssets.length === 0}
                             onClick={() => {
-                                const header = ["table_name", "datasource", "connection_id", "dq_status", "failure_count_24h", "last_run_at"];
-                                const rows = filteredAssets.map((a) => [
-                                    `"${(a.table_name || "").replace(/"/g, '""')}"`,
-                                    `"${a.datasource || ""}"`,
-                                    `"${a.connection_id || ""}"`,
-                                    `"${a.dq_status || ""}"`,
-                                    String(a.failure_count_24h ?? 0),
-                                    `"${a.last_run_at || ""}"`,
-                                ].join(","));
-                                const csv = [header.join(","), ...rows].join("\n");
-                                const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
-                                const url = URL.createObjectURL(blob);
-                                const link = document.createElement("a");
-                                link.href = url;
-                                link.download = `dq-compliance-report-${new Date().toISOString().slice(0, 10)}.csv`;
-                                link.click();
-                                URL.revokeObjectURL(url);
+                                downloadCsv(
+                                    `dq-compliance-report-${new Date().toISOString().slice(0, 10)}.csv`,
+                                    [
+                                        "table_name",
+                                        "datasource",
+                                        "connection_id",
+                                        "dq_score",
+                                        "dq_status",
+                                        "rules_total",
+                                        "failure_count_24h",
+                                        "fail_count_7d",
+                                        "fail_count_30d",
+                                        "last_run_at",
+                                    ],
+                                    filteredAssets.map((a) => {
+                                        const scoreVal = a.latest_dq_score ?? a.dq_score;
+                                        return [
+                                            a.table_name || "",
+                                            a.datasource || "",
+                                            a.connection_id || "",
+                                            scoreVal != null ? Number(scoreVal).toFixed(1) : "",
+                                            a.dq_status || a.last_run_status || a.status || "",
+                                            a.rules_total ?? "",
+                                            a.failure_count_24h ?? a.fail_count_24h ?? 0,
+                                            a.fail_count_7d ?? "",
+                                            a.fail_count_30d ?? "",
+                                            a.last_run_at || a.latest_ts || "",
+                                        ];
+                                    }),
+                                );
                             }}
                         >
                             <DownloadMicroIcon className="h-3.5 w-3.5" />
@@ -393,6 +407,7 @@ export function GovernanceCenter({
                                     {assetsOnly && (
                                     <th className="px-6 py-2.5 text-center bg-white">DQ Status</th>
                                     )}
+                                    <th className="px-6 py-2.5 text-center bg-white">DQ Score</th>
                                     <th className="px-6 py-2.5 bg-white">Last Activity</th>
                                     {!assetsOnly && <th className="px-6 py-2.5 bg-white">Owner</th>}
                                     <th className="px-6 py-2.5 text-right bg-white">
@@ -562,6 +577,26 @@ export function GovernanceCenter({
                                                                 {asset.incident && <SLATimer incident={asset.incident} />}
                                                             </div>
                                                         )}
+                                                    </td>
+                                                    <td className="px-6 py-4 text-center">
+                                                        {(() => {
+                                                            const rawScore = asset.latest_dq_score ?? asset.dq_score;
+                                                            if (rawScore == null || asset.status === "NOT_MONITORED") {
+                                                                return <span className="text-[11px] font-semibold text-slate-400">—</span>;
+                                                            }
+                                                            const scoreNum = Number(rawScore);
+                                                            const pillClass =
+                                                                scoreNum >= 90
+                                                                    ? "bg-emerald-50 text-emerald-700 border-emerald-200"
+                                                                    : scoreNum >= 70
+                                                                        ? "bg-amber-50 text-amber-700 border-amber-200"
+                                                                        : "bg-red-50 text-red-700 border-red-200";
+                                                            return (
+                                                                <Badge variant="outline" className={cn("text-[11px] font-bold tabular-nums rounded-full px-2.5 py-0.5", pillClass)}>
+                                                                    {scoreNum.toFixed(1)}%
+                                                                </Badge>
+                                                            );
+                                                        })()}
                                                     </td>
                                                     <td className="px-6 py-4">
                                                         <div className="flex flex-col gap-1 max-w-[180px]">

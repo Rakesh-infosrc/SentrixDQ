@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, ReactNode } from 'react';
+import React, { createContext, useContext, useState, useEffect, useCallback, useMemo, ReactNode } from 'react';
 import { apiPostJson, apiGet } from '@/lib/api';
 import {
     clearAuthStorage,
@@ -8,6 +8,7 @@ import {
     setAuthUserJson,
 } from '@/lib/auth-storage';
 import { AUTH_DISABLED, DEMO_USER, shouldSkipLocalAuth } from '@/lib/demo-config';
+import { queryClient } from '@/lib/queryClient';
 
 export type UserRole = 'SUPER_ADMIN' | 'ADMIN' | 'USER';
 
@@ -218,9 +219,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             activities.forEach((event) => window.removeEventListener(event, handleActivity));
             clearInterval(interval);
         };
-    }, [token]);
+    }, [token, isWorkspaceNative]);
 
-    const login = async (userData: {
+    const login = useCallback(async (userData: {
         username: string;
         role: UserRole;
         access_token: string;
@@ -252,10 +253,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             setUser(fallback);
             setAuthUserJson(JSON.stringify(fallback));
         }
-    };
+    }, []);
 
-    const logout = async (isExpiry = false) => {
+    const logout = useCallback(async (isExpiry = false) => {
+        queryClient.clear();
         if (AUTH_DISABLED || isWorkspaceNative) {
+            clearAuthStorage();
+            try {
+                sessionStorage.clear();
+            } catch {
+                /* ignore storage errors */
+            }
+            window.location.href = '/dashboard';
             return;
         }
 
@@ -270,19 +279,22 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
         clearAuthStorage();
 
         window.location.href = isExpiry ? '/login?expired=true' : '/login';
-    };
+    }, [isWorkspaceNative]);
 
-    const value = {
-        user,
-        token,
-        isWorkspaceNative,
-        login,
-        logout,
-        isAuthenticated: skipLocalAuth ? !!user : (!!token && !!user),
-        isAdmin: user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN',
-        isSuperAdmin: user?.role === 'SUPER_ADMIN',
-        isLoading,
-    };
+    const value = useMemo(
+        () => ({
+            user,
+            token,
+            isWorkspaceNative,
+            login,
+            logout,
+            isAuthenticated: skipLocalAuth ? !!user : (!!token && !!user),
+            isAdmin: user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN',
+            isSuperAdmin: user?.role === 'SUPER_ADMIN',
+            isLoading,
+        }),
+        [user, token, isWorkspaceNative, login, logout, skipLocalAuth, isLoading],
+    );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 };

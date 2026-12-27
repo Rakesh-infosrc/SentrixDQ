@@ -429,34 +429,64 @@ export function getSummaries(
   return apiGet<SummariesResponse>(url);
 }
 
+function appendConnectionQuery(
+  url: string,
+  connectionId?: string | null
+): string {
+  if (!connectionId || connectionId === "all") return url;
+  const sep = url.includes("?") ? "&" : "?";
+  return `${url}${sep}connection_id=${encodeURIComponent(connectionId)}`;
+}
+
 export function getTableScoreLatest(
   datasource: Datasource | string,
-  tableName: string
+  tableName: string,
+  connectionId?: string | null
 ): Promise<ScoreLatestResponse> {
-  return apiGet<ScoreLatestResponse>(`${tablesPath(datasource, tableName)}/score/latest`);
+  return apiGet<ScoreLatestResponse>(
+    appendConnectionQuery(`${tablesPath(datasource, tableName)}/score/latest`, connectionId)
+  );
 }
 
 export function getTableScoreHistory(
   datasource: Datasource | string,
   tableName: string,
-  days = 7
+  days = 7,
+  connectionId?: string | null
 ): Promise<ScoreHistoryResponse> {
-  return apiGet<ScoreHistoryResponse>(`${tablesPath(datasource, tableName)}/score/history?days=${days}`);
+  return apiGet<ScoreHistoryResponse>(
+    appendConnectionQuery(
+      `${tablesPath(datasource, tableName)}/score/history?days=${days}`,
+      connectionId
+    )
+  );
 }
 
 export function getRulesScoresLatest(
   datasource: Datasource | string,
-  tableName: string
+  tableName: string,
+  connectionId?: string | null
 ): Promise<RulesScoresLatestResponse> {
-  return apiGet<RulesScoresLatestResponse>(`${tablesPath(datasource, tableName)}/rules/scores/latest`);
+  return apiGet<RulesScoresLatestResponse>(
+    appendConnectionQuery(
+      `${tablesPath(datasource, tableName)}/rules/scores/latest`,
+      connectionId
+    )
+  );
 }
 
 export function getDashboardData(
   datasource: Datasource | string,
   tableName: string,
-  days = 7
+  days = 7,
+  connectionId?: string | null
 ): Promise<DashboardDataResponse> {
-  return apiGet<DashboardDataResponse>(`${tablesPath(datasource, tableName)}/dashboard-data?days=${days}`);
+  return apiGet<DashboardDataResponse>(
+    appendConnectionQuery(
+      `${tablesPath(datasource, tableName)}/dashboard-data?days=${days}`,
+      connectionId
+    )
+  );
 }
 
 export function getGlobalRuleTrends(days = 7, connectionId?: string): Promise<RuleTrendsResponse> {

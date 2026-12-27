@@ -2904,9 +2904,17 @@ def _normalize_rule_result(rule: RuleConfig, outcome: _RuleExecutionOutcome, exp
 
 
 def _filter_rules(cfg_rules: Iterable[RuleConfig], rules_subset: list[str] | None) -> list[RuleConfig]:
-    enabled_rules = [r for r in cfg_rules if r.enabled]
+    enabled_rules = [
+        r
+        for r in cfg_rules
+        if r.enabled and str(getattr(r, "lifecycle_status", "ACTIVE") or "ACTIVE").upper() not in {"DISABLED", "DEPRECATED"}
+    ]
     if not rules_subset:
-        return enabled_rules
+        return [
+            r
+            for r in enabled_rules
+            if str(getattr(r, "lifecycle_status", "ACTIVE") or "ACTIVE").upper() == "ACTIVE"
+        ]
     subset = set(rules_subset)
     return [r for r in enabled_rules if r.rule_id in subset]
 

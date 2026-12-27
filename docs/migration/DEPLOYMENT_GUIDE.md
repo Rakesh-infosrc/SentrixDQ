@@ -1,8 +1,8 @@
-# Data Sentinel — Databricks Apps Deployment Guide
+# SentrixDQ — Databricks Apps Deployment Guide
 
 ## Overview
 
-Data Sentinel runs as a single **Databricks App** process:
+SentrixDQ runs as a single **Databricks App** process:
 
 ```
 Browser → FastAPI (uvicorn) → /api/* APIs

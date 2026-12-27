@@ -65,6 +65,7 @@ frontend/dist/
 dist/
 build/
 deployment/staging/
+deployment/local-app/
 
 # IDE & OS
 .idea/

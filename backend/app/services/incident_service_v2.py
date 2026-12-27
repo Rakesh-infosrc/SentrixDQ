@@ -384,18 +384,74 @@ class IncidentServiceV2:
 
         now = datetime.now(timezone.utc)
 
-        if "team_id" in updates:
-            team = self._require_team(updates["team_id"], current.connection_id)
-            updates["team_name"] = team.name
-        if "assigned_user" in updates and updates.get("assigned_user_name") is None and updates.get("assigned_user"):
-            updates["assigned_user_name"] = updates.get("assigned_user")
+        timeline = list(current.activity_timeline or [])
+        if "team_id" in updates and updates["team_id"] != current.team_id:
+            if not updates["team_id"] or updates["team_id"] == "UNASSIGNED":
+                updates["team_id"] = "UNASSIGNED"
+                updates["team_name"] = "Unassigned"
+            else:
+                team = self._require_team(updates["team_id"], current.connection_id)
+                updates["team_name"] = team.name
+            timeline.append(
+                TimelineEvent(
+                    event_type=ActivityType.ASSIGNED_TEAM,
+                    user=user,
+                    timestamp=now,
+                    detail=f"Assigned team: {updates['team_name']}",
+                )
+            )
+        if "assigned_user" in updates and updates.get("assigned_user") != current.assigned_user:
+            if updates.get("assigned_user_name") is None and updates.get("assigned_user"):
+                updates["assigned_user_name"] = updates.get("assigned_user")
+            assignee_label = updates.get("assigned_user_name") or updates.get("assigned_user") or "Unassigned"
+            timeline.append(
+                TimelineEvent(
+                    event_type=ActivityType.ASSIGNED_USER,
+                    user=user,
+                    timestamp=now,
+                    detail=f"Owner updated to {assignee_label}",
+                )
+            )
+            updates["last_activity_summary"] = f"Owner assigned to {assignee_label}"
 
-        if "status" in updates:
+        if "status" in updates and updates["status"] != current.status:
             new_status = updates["status"]
             if not self._is_valid_transition(current.status, new_status):
                 raise ValueError(f"Invalid status transition from {current.status} to {new_status}")
-            updates["last_activity_summary"] = f"Status changed to {new_status} by {user}"
+            status_str = new_status.value if hasattr(new_status, "value") else str(new_status)
+            updates["last_activity_summary"] = f"Status changed to {status_str} by {user}"
             updates.update(self._lifecycle_timestamp_updates(current, new_status, now))
+            evt_type = {
+                IncidentStatus.ACKNOWLEDGED.value: ActivityType.ACKNOWLEDGED,
+                IncidentStatus.INVESTIGATING.value: ActivityType.INVESTIGATING_STARTED,
+                IncidentStatus.MITIGATED.value: ActivityType.MITIGATED,
+                IncidentStatus.RESOLVED.value: ActivityType.RESOLVED,
+                IncidentStatus.CLOSED.value: ActivityType.CLOSED,
+                IncidentStatus.REOPENED.value: ActivityType.REOPENED,
+            }.get(status_str, ActivityType.STATUS_CHANGED)
+            timeline.append(
+                TimelineEvent(
+                    event_type=evt_type,
+                    user=user,
+                    timestamp=now,
+                    detail=f"Status transitioned to {status_str}",
+                )
+            )
+
+        if "fix_explanation" in updates and updates.get("fix_explanation"):
+            fix_text = str(updates["fix_explanation"]).strip()
+            timeline.append(
+                TimelineEvent(
+                    event_type=ActivityType.MITIGATED,
+                    user=user,
+                    timestamp=now,
+                    detail=f"Remediation recorded: {fix_text}",
+                )
+            )
+            updates["last_activity_summary"] = f"Remediation recorded by {user}"
+
+        if timeline != list(current.activity_timeline or []):
+            updates["activity_timeline"] = timeline
 
         if "severity" in updates and updates["severity"] != current.severity:
             updates["sla_response_deadline"] = self._calculate_response_deadline(updates["severity"])
@@ -549,7 +605,11 @@ class IncidentServiceV2:
         detected_at = datetime.now(timezone.utc)
         app = self._resolve_application(connection_id, datasource, table_name, app_id=app_id)
         resolved_team = self._resolve_team_for_app(app, connection_id) if app else None
-        selected_team = self._require_team(manual_team_id, connection_id) if manual_team_id else None
+        selected_team = (
+            self._require_team(manual_team_id, connection_id)
+            if manual_team_id and manual_team_id != "UNASSIGNED"
+            else None
+        )
         team = resolved_team or selected_team
 
         summary = get_summary_store().get_summary(
@@ -750,6 +810,9 @@ class IncidentServiceV2:
         )
         for inc in recent:
             try:
+                st = inc.status.value if hasattr(inc.status, "value") else str(inc.status)
+                if st in {"RESOLVED", "CLOSED"}:
+                    continue
                 cooldown_until = getattr(inc, "cooldown_until", None)
                 if cooldown_until and cooldown_until.tzinfo is None:
                     cooldown_until = cooldown_until.replace(tzinfo=timezone.utc)
@@ -945,6 +1008,10 @@ class IncidentServiceV2:
             updates["investigating_at"] = now
         if status_value == IncidentStatus.MITIGATED.value and not getattr(current, "mitigated_at", None):
             updates["mitigated_at"] = now
+        if status_value == IncidentStatus.RESOLVED.value and not getattr(current, "resolved_at", None):
+            updates["resolved_at"] = now
+        if status_value == IncidentStatus.CLOSED.value and not getattr(current, "closed_at", None):
+            updates["closed_at"] = now
         if status_value == IncidentStatus.REOPENED.value:
             updates["reopened_at"] = now
             # Reopen clears resolution closure timestamps at store-level; keep here as well.
@@ -1129,7 +1196,7 @@ class IncidentServiceV2:
             if getattr(user, "is_active", True) is False:
                 continue
             allowed = getattr(user, "allowed_connections", None) or []
-            if allowed and connection_id and connection_id not in allowed:
+            if allowed and "*" not in allowed and connection_id and connection_id not in allowed:
                 role = str(getattr(user, "role", "") or "").upper()
                 if role not in {"ADMIN", "SUPER_ADMIN"}:
                     continue

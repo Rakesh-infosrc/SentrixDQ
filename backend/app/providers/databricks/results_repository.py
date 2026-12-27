@@ -760,16 +760,31 @@ class DatabricksResultsRepository:
             f"ORDER BY {quote_identifier('recorded_at')} DESC",
             (self.runtime.connection_id, datasource, table_name, since),
         )
-        return [
-            {
-                "execution_id": loads_json(r.get("document_json")).get("execution_id"),
+        out: list[dict[str, Any]] = []
+        for r in rows:
+            doc = loads_json(r.get("document_json"))
+            entry: dict[str, Any] = {
+                "execution_id": doc.get("execution_id"),
                 "execution_ts": r.get("recorded_at"),
                 "dq_score": r.get("dq_score"),
                 "datasource": r.get("datasource"),
                 "table_name": r.get("table_name"),
             }
-            for r in rows
-        ]
+            for key in (
+                "table_score",
+                "metric_scores",
+                "severity_scores",
+                "score_denominators",
+                "high_score",
+                "med_score",
+                "low_score",
+                "failed_high_count",
+                "failed_total_count",
+            ):
+                if key in doc and doc[key] is not None:
+                    entry[key] = doc[key]
+            out.append(entry)
+        return out
 
     def save_execution_metrics(
         self,
@@ -1762,16 +1777,51 @@ class DatabricksResultsRepository:
 # ---------------------------------------------------------------------------
 
 
+def _discover_connection_ids(datasource: str = "databricks") -> list[str]:
+    """Return known Databricks connection IDs (workspace-native + registered connections)."""
+    ordered: list[str] = []
+    seen: set[str] = set()
+
+    if (datasource or "databricks").lower() == "databricks":
+        try:
+            from app.services.databricks.workspace_identity import (
+                WORKSPACE_CONNECTION_ID,
+                is_workspace_identity_active,
+            )
+
+            if is_workspace_identity_active():
+                ordered.append(WORKSPACE_CONNECTION_ID)
+                seen.add(WORKSPACE_CONNECTION_ID)
+        except Exception as exc:
+            logger.debug("_discover_connection_ids workspace_identity check failed: %s", exc)
+
+    try:
+        from app.providers.databricks.control_plane_store import bootstrap_list_connections
+
+        docs = bootstrap_list_connections(datasource)
+        active = [doc for doc in docs if doc.get("is_active", True)]
+        inactive = [doc for doc in docs if not doc.get("is_active", True)]
+        for doc in active + inactive:
+            cid = str(doc.get("id") or "").strip()
+            if cid and cid not in seen:
+                ordered.append(cid)
+                seen.add(cid)
+    except Exception as exc:
+        logger.debug("_discover_connection_ids control_plane_store failed: %s", exc)
+
+    return ordered
+
+
 def _connection_ids(
     connection_id: str | list[str] | None,
     *,
     datasource: str = "databricks",
 ) -> list[str]:
+    if isinstance(connection_id, list):
+        return [str(c) for c in connection_id if c]
     if connection_id and connection_id != "all":
-        if isinstance(connection_id, list):
-            return [str(c) for c in connection_id if c]
         return [str(connection_id)]
-    return []
+    return _discover_connection_ids(datasource)
 
 
 def _merge_sorted_rows(
@@ -1799,6 +1849,43 @@ def find_run_across_connections(execution_id: str) -> tuple[dict[str, Any] | Non
         except Exception as exc:
             logger.debug("find_run_across_connections connection %s: %s", cid, exc)
     return None, []
+
+
+def find_run_details_across_connections(
+    run_id: str,
+    *,
+    datasource: str = "databricks",
+    rule_id: str | None = None,
+) -> dict[str, Any] | None:
+    for cid in _connection_ids(None, datasource=datasource):
+        try:
+            details = DatabricksResultsRepository.for_connection(cid, datasource).fetch_run_details(
+                run_id,
+                rule_id=rule_id,
+            )
+            if details:
+                return details
+        except Exception as exc:
+            logger.debug("find_run_details_across_connections connection %s: %s", cid, exc)
+    return None
+
+
+def fetch_table_execution_history_across_connections(
+    table_name: str,
+    *,
+    datasource: str = "databricks",
+    limit: int = 30,
+) -> list[dict[str, Any]]:
+    merged: list[dict[str, Any]] = []
+    for cid in _connection_ids(None, datasource=datasource):
+        try:
+            merged.extend(
+                DatabricksResultsRepository.for_connection(cid, datasource, table_name=table_name)
+                .fetch_table_execution_history(table_name, limit=limit)
+            )
+        except Exception as exc:
+            logger.debug("fetch_table_execution_history_across_connections connection %s: %s", cid, exc)
+    return _merge_sorted_rows(merged, sort_key="start_time", limit=limit)
 
 
 def query_table_history(

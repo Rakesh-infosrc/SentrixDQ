@@ -1,11 +1,25 @@
+from __future__ import annotations
+
+from concurrent.futures import ThreadPoolExecutor
+import json
 import logging
 from datetime import datetime, timezone
-from typing import Any, Dict, Optional
+from typing import Any, Dict
 
 from app.domain.auth_models import AuditLog, User
 from app.core.container import get_user_repository
 
 logger = logging.getLogger(__name__)
+
+_AUDIT_EXECUTOR = ThreadPoolExecutor(max_workers=2, thread_name_prefix="audit-log")
+
+
+def _persist_audit_log(log: AuditLog) -> None:
+    try:
+        get_user_repository().log_activity(log)
+    except Exception as exc:
+        logger.warning("Async audit log write failed: %s", exc)
+
 
 class AuditService:
     @staticmethod
@@ -14,14 +28,13 @@ class AuditService:
         action: str,
         object_type: str,
         object_id: str,
-        details: str | Dict[str, Any]
+        details: str | Dict[str, Any],
     ):
         """
-        Record a security-sensitive action to the audit log.
+        Record a security-sensitive action to the audit log without blocking the request path.
         Actions: "CREATED", "UPDATED", "DELETED", "RUN", "LOGIN", "ACCESS_DENIED"
         """
         if isinstance(details, dict):
-            import json
             details_str = json.dumps(details)
         else:
             details_str = str(details)
@@ -32,15 +45,14 @@ class AuditService:
             object_type=object_type,
             object_id=object_id,
             details=details_str,
-            timestamp=datetime.now(timezone.utc)
+            timestamp=datetime.now(timezone.utc),
         )
-        
+
+        logger.info(f"[AUDIT] {user.username} | {action} | {object_type}:{object_id} | {details_str}")
         try:
-            get_user_repository().log_activity(log)
-            # Also log to standard output for log aggregators (Cloud Logging / Datadog)
-            logger.info(f"[AUDIT] {user.username} | {action} | {object_type}:{object_id} | {details_str}")
-        except Exception as e:
-            logger.error(f"Failed to write audit log: {e}")
+            _AUDIT_EXECUTOR.submit(_persist_audit_log, log)
+        except Exception as exc:
+            logger.error(f"Failed to enqueue audit log: {exc}")
 
     @staticmethod
     def log_activity(
@@ -48,7 +60,7 @@ class AuditService:
         action: str,
         resource_type: str,
         resource_id: str,
-        details: str | Dict[str, Any]
+        details: str | Dict[str, Any],
     ):
         AuditService.log_action(user, action, resource_type, resource_id, details)
 
@@ -58,9 +70,8 @@ class AuditService:
         action: str,
         resource_type: str,
         resource_id: str,
-        details: str | Dict[str, Any]
+        details: str | Dict[str, Any],
     ):
-        # We can add extra logic here later for config versioning/tracking
         AuditService.log_action(user, action, resource_type, resource_id, details)
 
     @staticmethod
@@ -70,7 +81,8 @@ class AuditService:
             action="ACCESS_DENIED",
             object_type=resource_type,
             object_id=resource_id,
-            details=f"User {user.username} attempted unauthorized access."
+            details=f"User {user.username} attempted unauthorized access.",
         )
+
 
 audit_service = AuditService()

@@ -18,9 +18,22 @@ from app.core.config import get_settings
 from app.core.container import get_snapshot_repository
 from app.cache.lineage_redis_cache import redis_get_lineage_snapshot
 from app.services.dashboard_lineage_service import DashboardLineageService
-from app.services.freshness.freshness_service import merge_freshness_into_meta
 
 logger = logging.getLogger(__name__)
+
+
+def _merge_freshness_into_meta(
+    base: dict[str, Any],
+    snapshot_envelope: dict[str, Any] | None,
+    _unused: Any = None,
+) -> dict[str, Any]:
+    out = dict(base)
+    if isinstance(snapshot_envelope, dict):
+        if snapshot_envelope.get("updated_at") and "snapshot_updated_at" not in out:
+            out["snapshot_updated_at"] = snapshot_envelope.get("updated_at")
+        if snapshot_envelope.get("source") and "snapshot_source" not in out:
+            out["snapshot_source"] = snapshot_envelope.get("source")
+    return out
 
 
 def _matches(target: str, requested: str) -> bool:
@@ -76,7 +89,7 @@ def _lineage_meta_bundle(
         lineage_version=lineage_version,
         duration_ms=duration_ms,
     )
-    return merge_freshness_into_meta(base, snapshot_envelope, None)
+    return _merge_freshness_into_meta(base, snapshot_envelope, None)
 
 
 def enqueue_lineage_table_refresh(

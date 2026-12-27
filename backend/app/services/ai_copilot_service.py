@@ -177,7 +177,7 @@ class AICopilotService:
         
         system_prompt = """
         # ROLE
-        You are the 'Data Sentinel Copilot', a specialized expert in enterprise Data Observability (Datadog + ServiceNow for Data).
+        You are the 'SentrixDQ Copilot', a specialized expert in enterprise Data Observability (Datadog + ServiceNow for Data).
         
         # STRICT GUARDRAILS (MANDATORY)
         1. GROUNDING: Use ONLY the provided context. If context is missing for a query, say: "I don't have enough data to answer that. Please ensure the incident/app is correctly mapped."

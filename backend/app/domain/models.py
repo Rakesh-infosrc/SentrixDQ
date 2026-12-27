@@ -83,6 +83,9 @@ class RuleConfig(BaseModel):
     enabled: bool = True
     meta: dict[str, Any] = Field(default_factory=dict)
     lifecycle_status: Literal["DRAFT", "ACTIVE", "DISABLED", "DEPRECATED"] = "ACTIVE"
+    version: int = 1
+    updated_at: str | None = None
+    updated_by: str | None = None
     metric_group: str = "custom_sql"
     last_run: str | None = None
     last_status: str | None = None
@@ -118,5 +121,7 @@ class TableConfig(BaseModel):
     partition: PartitionConfig | None = None
     connection_id: str | None = None
     dependency_config: JobDependencyConfig | None = Field(default_factory=JobDependencyConfig)
+    freshness_sla: dict[str, Any] | None = None
+    schema_baseline: dict[str, Any] | None = None
     rules: list[RuleConfig]
 

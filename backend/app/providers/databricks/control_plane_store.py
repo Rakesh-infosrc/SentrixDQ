@@ -17,6 +17,8 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
@@ -32,7 +34,12 @@ CONNECTIONS_BOOTSTRAP_PATH = _DATA_DIR / "databricks_connections.json"
 CONFIGS_BOOTSTRAP_PATH = _DATA_DIR / "databricks_table_configs.json"
 CREDENTIALS_BOOTSTRAP_PATH = _DATA_DIR / "databricks_credentials.json.enc"
 
-_CONTROL_TABLES = frozenset({"connections", "connection_secrets", "connection_scopes"})
+_CONTROL_TABLES = frozenset({
+    "connections",
+    "connection_secrets",
+    "connection_scopes",
+    "granted_scopes",
+})
 _CONFIG_TABLES = frozenset({"table_configs", "rules", "rule_parameters", "schedules"})
 
 _SCOPE_FIELDS = frozenset({
@@ -45,6 +52,54 @@ _SCOPE_FIELDS = frozenset({
 
 _SCHEMA_ENSURED: set[tuple[str, str]] = set()
 _CONNECTION_CP_ENSURED: set[str] = set()
+_CONN_CACHE_LOCK = threading.RLock()
+_ALL_CONNS_CACHE: dict[str, dict[str, Any]] | None = None
+_ALL_CONNS_CACHE_TS: float = 0.0
+_CONN_CACHE_TTL_SEC = 120.0
+
+
+def _load_all_connections_delta_cached(*, force_refresh: bool = False) -> dict[str, dict[str, Any]]:
+    global _ALL_CONNS_CACHE, _ALL_CONNS_CACHE_TS
+    now = time.monotonic()
+    with _CONN_CACHE_LOCK:
+        if not force_refresh and _ALL_CONNS_CACHE is not None and (now - _ALL_CONNS_CACHE_TS) < _CONN_CACHE_TTL_SEC:
+            return _ALL_CONNS_CACHE
+        catalog = platform_catalog()
+        client = platform_sql_client()
+        if not catalog or not client:
+            return _ALL_CONNS_CACHE or {}
+        try:
+            ensure_control_config_schema(catalog, client)
+            docs = fetch_all_documents(client, catalog, "control", "connections")
+            rebuilt: dict[str, dict[str, Any]] = {}
+            for doc in docs:
+                cid = str(doc.get("id") or "")
+                if cid:
+                    rebuilt[cid] = registry_connection_doc(doc)
+            _ALL_CONNS_CACHE = rebuilt
+            _ALL_CONNS_CACHE_TS = time.monotonic()
+            return rebuilt
+        except Exception as exc:
+            logger.warning("[control-plane] list all connections delta: %s", exc)
+            return _ALL_CONNS_CACHE or {}
+
+
+def _cache_put_connection(doc: dict[str, Any]) -> None:
+    global _ALL_CONNS_CACHE, _ALL_CONNS_CACHE_TS
+    cid = str(doc.get("id") or "")
+    if not cid:
+        return
+    with _CONN_CACHE_LOCK:
+        if _ALL_CONNS_CACHE is None:
+            _ALL_CONNS_CACHE = {}
+        _ALL_CONNS_CACHE[cid] = registry_connection_doc(doc)
+        _ALL_CONNS_CACHE_TS = time.monotonic()
+
+
+def _cache_delete_connection(connection_id: str) -> None:
+    with _CONN_CACHE_LOCK:
+        if _ALL_CONNS_CACHE is not None:
+            _ALL_CONNS_CACHE.pop(connection_id, None)
 
 
 def utc_now_iso() -> str:
@@ -77,7 +132,7 @@ def platform_sql_client() -> DatabricksSqlClient | None:
         )
 
         if is_workspace_identity_active():
-            creds = resolve_sql_credentials()
+            creds = resolve_sql_credentials(prefer_user=False)
             return DatabricksSqlClient(
                 server_hostname=str(creds["server_hostname"]),
                 http_path=str(creds["http_path"]),
@@ -135,6 +190,9 @@ def bootstrap_list_connections(datasource: str | None = None) -> list[dict[str, 
 
 def bootstrap_get_connection(connection_id: str) -> dict[str, Any] | None:
     if delta_only_mode():
+        cached_map = _load_all_connections_delta_cached()
+        if connection_id in cached_map:
+            return dict(cached_map[connection_id])
         catalog = platform_catalog()
         client = platform_sql_client()
         if catalog and client:
@@ -142,6 +200,7 @@ def bootstrap_get_connection(connection_id: str) -> dict[str, Any] | None:
                 ensure_control_config_schema(catalog, client)
                 doc = fetch_one_document(client, catalog, "control", "connections", "id", connection_id)
                 if doc:
+                    _cache_put_connection(doc)
                     return dict(doc)
             except Exception as exc:
                 logger.debug("[control-plane] delta get connection id=%s: %s", connection_id, exc)
@@ -196,6 +255,7 @@ def bootstrap_put_connection(doc: dict[str, Any]) -> None:
 
 def bootstrap_delete_connection(connection_id: str, datasource: str) -> bool:
     if delta_only_mode():
+        _cache_delete_connection(connection_id)
         catalog = platform_catalog()
         client = platform_sql_client()
         if catalog and client:
@@ -321,6 +381,12 @@ def ensure_control_config_schema(catalog: str, client: DatabricksSqlClient) -> N
     key = (catalog, "control_config")
     if key in _SCHEMA_ENSURED:
         return
+    from app.providers.databricks.ddl import create_catalog_statement
+
+    try:
+        client.execute(create_catalog_statement(catalog))
+    except Exception:
+        pass
     for schema in ("control", "config"):
         client.execute(f"CREATE SCHEMA IF NOT EXISTS `{catalog}`.`{schema}`")
     for spec in TABLE_SPECS:
@@ -528,6 +594,7 @@ def write_connection_delta_platform(doc: dict[str, Any]) -> bool:
     catalog = platform_catalog() or str(doc.get("catalog_name") or "")
     if not connection_id or not catalog:
         return False
+    _cache_put_connection(doc)
     client = platform_sql_client()
     if not client:
         return False
@@ -552,6 +619,10 @@ def write_connection_delta(doc: dict[str, Any]) -> bool:
     connection_id = str(doc.get("id") or "")
     catalog = str(doc.get("catalog_name") or "")
     if not connection_id or not catalog:
+        return False
+    if catalog == (platform_catalog() or ""):
+        return True
+    if str(doc.get("catalog_scan_status") or "") != "provisioned":
         return False
     client = sql_client_for_connection(connection_id)
     if not client:
@@ -582,23 +653,14 @@ def list_connections_delta(datasource: str) -> list[dict[str, Any]]:
     if not delta_only_mode():
         return bootstrap_list_connections(datasource)
 
-    catalog = platform_catalog()
-    client = platform_sql_client()
-    if catalog and client:
-        try:
-            ensure_control_config_schema(catalog, client)
-            docs = fetch_all_documents(
-                client,
-                catalog,
-                "control",
-                "connections",
-                where_sql=f"{quote_identifier('datasource')} = ?",
-                params=(datasource,),
-            )
-            if docs:
-                return [registry_connection_doc(d) for d in docs]
-        except Exception as exc:
-            logger.warning("[control-plane] list connections delta: %s", exc)
+    all_docs = _load_all_connections_delta_cached()
+    matched = [
+        dict(d)
+        for d in all_docs.values()
+        if str(d.get("datasource") or "").lower() == datasource.lower()
+    ]
+    if matched:
+        return matched
 
     if datasource == "databricks":
         try:
@@ -606,8 +668,9 @@ def list_connections_delta(datasource: str) -> list[dict[str, Any]]:
 
             doc = ensure_workspace_connection(datasource=datasource)
             if doc:
-                write_connection_delta_platform(registry_connection_doc(doc))
-                return [registry_connection_doc(doc)]
+                slim = registry_connection_doc(doc)
+                _cache_put_connection(slim)
+                return [slim]
         except Exception as exc:
             logger.debug("[control-plane] workspace connection fallback: %s", exc)
     return []

@@ -9,6 +9,7 @@ from app.services.catalog.connection_scope_filter import (
     _catalogs_from_connection_scope,
     _schema_keys_from_connection_scope,
     filter_discovered_tables_by_connection_scope,
+    workspace_native_requires_scope,
 )
 
 logger = logging.getLogger(__name__)
@@ -30,6 +31,11 @@ def discover_tables_for_connection(
     from app.api.routes_integrations_connections import _discover_tables
 
     ds = datasource.lower()
+    if workspace_native_requires_scope(conn):
+        logger.info(
+            "[scoped-discovery] workspace-native has no catalog/schema/table scope selected; skipping global scan."
+        )
+        return []
     scope_enabled = conn.get("scope_enabled", True)
     allowed_dbs = list(conn.get("allowed_databases") or [])
     catalogs = _catalogs_from_connection_scope(conn)

@@ -1,4 +1,5 @@
 import * as React from "react";
+import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from "@/components/ui/accordion";
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@/components/ui/alert-dialog";
@@ -8,13 +9,14 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "@/components/ui/collapsible";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Sheet, SheetContent, SheetHeader, SheetTitle } from "@/components/ui/sheet";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Switch } from "@/components/ui/switch";
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert";
-import { ChevronDown, ChevronRight, Copy, Loader2, Plus, Trash2, CheckCircle2, XCircle, AlertCircle, MinusCircle } from "lucide-react";
+import { ChevronDown, ChevronRight, Copy, Loader2, Plus, Trash2, CheckCircle2, XCircle, AlertCircle, MinusCircle, Info } from "lucide-react";
 import { toast } from "@/hooks/use-toast";
 import { cn } from "@/lib/utils";
 import { useAuth } from "@/contexts/AuthContext";
@@ -29,6 +31,7 @@ import {
   deactivateConnection,
   createConnection,
   deleteConnection,
+  getScope,
   getVisibleTables,
   listDatabases,
   listSchemas,
@@ -40,47 +43,172 @@ import {
 } from "@/lib/api-integrations-connections";
 const DATASOURCE: Datasource = "databricks";
 
+type CredentialFieldGuide = {
+  title: string;
+  steps: string[];
+  example?: string;
+};
+
+type CredentialFieldConfig = {
+  key: string;
+  label: string;
+  placeholder: string;
+  type?: string;
+  secret?: boolean;
+  guide?: CredentialFieldGuide;
+};
+
 const CREDENTIAL_FIELDS: Record<
   string,
-  { name: string; fields: Array<{ key: string; label: string; placeholder: string; type?: string; secret?: boolean }> }
+  { name: string; fields: CredentialFieldConfig[] }
 > = {
   databricks: {
     name: "Databricks",
     fields: [
-      { key: "host", label: "Workspace URL / Host", placeholder: "https://adb-xxxx.xx.azuredatabricks.net" },
-      { key: "http_path", label: "HTTP Path", placeholder: "/sql/1.0/warehouses/..." },
-      { key: "token", label: "Token", placeholder: "dapi...", type: "password", secret: true },
+      {
+        key: "host",
+        label: "Workspace URL / Host",
+        placeholder: "https://adb-xxxx.xx.azuredatabricks.net",
+        guide: {
+          title: "How to find Workspace URL / Host",
+          steps: [
+            "Open your Databricks Workspace in a browser.",
+            "Copy the base URL from the address bar (remove everything after `.com` / `.net`).",
+          ],
+          example: "https://dbc-3ae3d30d-6c76.cloud.databricks.com",
+        },
+      },
+      {
+        key: "http_path",
+        label: "HTTP Path",
+        placeholder: "/sql/1.0/warehouses/...",
+        guide: {
+          title: "How to find SQL Warehouse HTTP Path",
+          steps: [
+            "In Databricks Sidebar → click SQL Warehouses.",
+            "Select your target warehouse → open Connection details.",
+            "Copy the HTTP Path value.",
+          ],
+          example: "/sql/1.0/warehouses/228906ca4562d7b7",
+        },
+      },
+      {
+        key: "token",
+        label: "Token",
+        placeholder: "dapi...",
+        type: "password",
+        secret: true,
+        guide: {
+          title: "How to generate a Personal Access Token",
+          steps: [
+            "In Databricks Account → click top-right Profile icon → Settings.",
+            "Under User section → click Developer.",
+            "Next to Access tokens click Manage → click Generate new token.",
+          ],
+          example: "dapi... (copy immediately after creation)",
+        },
+      },
     ],
   },
   aws_athena: {
     name: "AWS Athena / Glue",
     fields: [
-      { key: "aws_region", label: "AWS Region", placeholder: "us-west-2" },
-      { key: "s3_staging_dir", label: "S3 Staging Dir", placeholder: "s3://your-athena-staging/" },
+      {
+        key: "aws_region",
+        label: "AWS Region",
+        placeholder: "us-west-2",
+        guide: {
+          title: "AWS Region",
+          steps: ["AWS Console → top-right Region selector → copy the region code hosting Athena/Glue."],
+        },
+      },
+      {
+        key: "s3_staging_dir",
+        label: "S3 Staging Dir",
+        placeholder: "s3://your-athena-staging/",
+        guide: {
+          title: "Athena Query Result Location",
+          steps: ["AWS Athena → Settings → Manage → copy the S3 query result bucket path."],
+        },
+      },
       { key: "catalog_name", label: "Glue Catalog", placeholder: "AwsDataCatalog" },
       { key: "schema_name", label: "Default Database", placeholder: "dimension_sync" },
-      { key: "aws_access_key_id", label: "AWS Access Key ID (optional if IAM role)", placeholder: "AKIA..." },
-      { key: "aws_secret_access_key", label: "AWS Secret Access Key", placeholder: "...", type: "password", secret: true },
+      {
+        key: "aws_access_key_id",
+        label: "AWS Access Key ID (optional if IAM role)",
+        placeholder: "AKIA...",
+        guide: {
+          title: "AWS Access Key ID",
+          steps: ["AWS Console → IAM → Users → Security credentials → Create access key."],
+        },
+      },
+      {
+        key: "aws_secret_access_key",
+        label: "AWS Secret Access Key",
+        placeholder: "...",
+        type: "password",
+        secret: true,
+        guide: {
+          title: "AWS Secret Access Key",
+          steps: ["Download or copy the secret shown when creating your IAM Access Key."],
+        },
+      },
     ],
   },
   clickhouse: {
     name: "ClickHouse Cloud",
     fields: [
-      { key: "host", label: "ClickHouse Host", placeholder: "xxxx.us-west-2.aws.clickhouse.cloud" },
+      {
+        key: "host",
+        label: "ClickHouse Host",
+        placeholder: "xxxx.us-west-2.aws.clickhouse.cloud",
+        guide: {
+          title: "ClickHouse Host",
+          steps: ["ClickHouse Cloud Console → Service → Connect → copy the HTTPS hostname."],
+        },
+      },
       { key: "port", label: "HTTPS Port", placeholder: "8443" },
       { key: "database", label: "Database", placeholder: "indicators" },
       { key: "username", label: "Username", placeholder: "default" },
-      { key: "password", label: "Password", placeholder: "...", type: "password", secret: true },
+      {
+        key: "password",
+        label: "Password",
+        placeholder: "...",
+        type: "password",
+        secret: true,
+        guide: {
+          title: "ClickHouse Password",
+          steps: ["ClickHouse Cloud Console → Service → Settings / Connect → reset or copy service password."],
+        },
+      },
     ],
   },
   postgresql: {
     name: "Aurora / RDS PostgreSQL",
     fields: [
-      { key: "host", label: "Postgres Host", placeholder: "your-aurora.cluster-xxxx.us-west-2.rds.amazonaws.com" },
+      {
+        key: "host",
+        label: "Postgres Host",
+        placeholder: "your-aurora.cluster-xxxx.us-west-2.rds.amazonaws.com",
+        guide: {
+          title: "Postgres Writer/Reader Endpoint",
+          steps: ["AWS Console → RDS → Databases → select instance/cluster → Connectivity & security → Endpoint."],
+        },
+      },
       { key: "port", label: "Port", placeholder: "5432" },
       { key: "database", label: "Database", placeholder: "imports" },
       { key: "username", label: "Username", placeholder: "postgres" },
-      { key: "password", label: "Password", placeholder: "...", type: "password", secret: true },
+      {
+        key: "password",
+        label: "Password",
+        placeholder: "...",
+        type: "password",
+        secret: true,
+        guide: {
+          title: "Postgres Password",
+          steps: ["Use the database user password (stored encrypted; never returned by APIs)."],
+        },
+      },
       { key: "sslmode", label: "SSL Mode", placeholder: "require" },
     ],
   },
@@ -132,43 +260,432 @@ const DATABRICKS_VERIFY_STAGES: ConnectionStage[] = [
 
 const WORKSPACE_CONNECTION_ID = "workspace-native";
 
-function WorkspaceNativeIntegrations() {
-  const { user } = useAuth();
-  const { connections, refreshConnections, isLoading } = useConnectionContext();
-  const [context, setContext] = React.useState<Record<string, unknown> | null>(null);
+function ConnectionScopeTree({
+  datasource,
+  connection,
+  active,
+  onRefresh,
+  onPreviewVisibleTables,
+  footerActions,
+}: {
+  datasource: Datasource;
+  connection: Connection;
+  active: boolean;
+  onRefresh: () => void;
+  onPreviewVisibleTables?: () => void;
+  footerActions?: React.ReactNode;
+}) {
+  const queryClient = useQueryClient();
+  const [scopeEnabled, setScopeEnabled] = React.useState(connection.scope_enabled ?? true);
+  const [allowedDatabases, setAllowedDatabases] = React.useState<string[]>(connection.allowed_databases ?? []);
+  const [allowedSchemas, setAllowedSchemas] = React.useState<string[]>(connection.allowed_schemas ?? []);
+  const [allowedTables, setAllowedTables] = React.useState<string[]>(connection.allowed_tables ?? []);
+  const [scopeSearch, setScopeSearch] = React.useState("");
+  const [databases, setDatabases] = React.useState<string[]>([]);
+  const [schemasByDb, setSchemasByDb] = React.useState<Record<string, string[]>>({});
+  const [tablesBySchema, setTablesBySchema] = React.useState<Record<string, string[]>>({});
+  const [expandedDbs, setExpandedDbs] = React.useState<Set<string>>(new Set());
+  const [expandedSchemas, setExpandedSchemas] = React.useState<Set<string>>(new Set());
+  const [scopeLoading, setScopeLoading] = React.useState(false);
+  const [scopeDatabasesLoading, setScopeDatabasesLoading] = React.useState(false);
+  const [scopeError, setScopeError] = React.useState<string | null>(null);
+  const [loadingSchemasFor, setLoadingSchemasFor] = React.useState<string | null>(null);
+  const [loadingTablesFor, setLoadingTablesFor] = React.useState<string | null>(null);
 
   React.useEffect(() => {
-    void refreshConnections();
-    void apiGet<Record<string, unknown>>("/workspace/context", 20_000)
-      .then(setContext)
-      .catch(() => setContext(null));
-  }, [refreshConnections]);
+    setScopeEnabled(connection.scope_enabled ?? true);
+    setAllowedDatabases(connection.allowed_databases ?? []);
+    setAllowedSchemas(connection.allowed_schemas ?? []);
+    setAllowedTables(connection.allowed_tables ?? []);
+  }, [connection.id, connection.scope_enabled, connection.allowed_databases, connection.allowed_schemas, connection.allowed_tables]);
 
-  const conn = connections.find((c) => c.id === WORKSPACE_CONNECTION_ID) ?? connections[0];
-  const catalogs = (context?.unity_catalogs as string[]) ?? [];
+  React.useEffect(() => {
+    setDatabases([]);
+    setSchemasByDb({});
+    setTablesBySchema({});
+    setExpandedDbs(new Set());
+    setExpandedSchemas(new Set());
+    setScopeError(null);
+  }, [connection.id]);
+
+  React.useEffect(() => {
+    if (!active || !connection.id) return;
+    let cancelled = false;
+    setScopeDatabasesLoading(true);
+    setScopeError(null);
+
+    void Promise.allSettled([
+      listDatabases(datasource, connection.id),
+      getScope(datasource, connection.id),
+    ]).then(([dbResult, scopeResult]) => {
+      if (cancelled) return;
+      if (scopeResult.status === "fulfilled" && scopeResult.value) {
+        setScopeEnabled(scopeResult.value.scope_enabled ?? true);
+        setAllowedDatabases(scopeResult.value.allowed_databases ?? []);
+        setAllowedSchemas(scopeResult.value.allowed_schemas ?? []);
+        setAllowedTables(scopeResult.value.allowed_tables ?? []);
+      }
+      if (dbResult.status === "fulfilled") {
+        setDatabases(dbResult.value.databases ?? []);
+        setSchemasByDb({});
+        setTablesBySchema({});
+      } else {
+        setDatabases([]);
+        setScopeError(String(dbResult.reason));
+      }
+    }).finally(() => {
+      if (!cancelled) setScopeDatabasesLoading(false);
+    });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [active, connection.id, datasource]);
+
+  const loadSchemasForDb = React.useCallback(async (db: string) => {
+    setLoadingSchemasFor(db);
+    setScopeError(null);
+    try {
+      const res = await listSchemas(datasource, connection.id, db);
+      setSchemasByDb((prev) => ({ ...prev, [db]: res.schemas ?? [] }));
+    } catch (e) {
+      setSchemasByDb((prev) => ({ ...prev, [db]: [] }));
+      setScopeError(String(e));
+    } finally {
+      setLoadingSchemasFor(null);
+    }
+  }, [datasource, connection.id]);
+
+  const loadTablesForSchema = React.useCallback(async (db: string, schema: string) => {
+    const key = `${db}.${schema}`;
+    setLoadingTablesFor(key);
+    try {
+      const res = await listTables(datasource, connection.id, db, schema);
+      setTablesBySchema((prev) => ({ ...prev, [key]: res.tables ?? [] }));
+    } catch {
+      setTablesBySchema((prev) => ({ ...prev, [key]: [] }));
+    } finally {
+      setLoadingTablesFor(null);
+    }
+  }, [datasource, connection.id]);
+
+  const toggleDbExpanded = (db: string) => {
+    setExpandedDbs((prev) => {
+      const next = new Set(prev);
+      if (next.has(db)) next.delete(db);
+      else next.add(db);
+      return next;
+    });
+    if (!schemasByDb[db]) void loadSchemasForDb(db);
+  };
+
+  const toggleSchemaExpanded = (db: string, schema: string) => {
+    const key = `${db}.${schema}`;
+    setExpandedSchemas((prev) => {
+      const next = new Set(prev);
+      if (next.has(key)) next.delete(key);
+      else next.add(key);
+      return next;
+    });
+    if (!tablesBySchema[key]) void loadTablesForSchema(db, schema);
+  };
+
+  const handleSaveScope = async () => {
+    setScopeLoading(true);
+    try {
+      await saveScope(datasource, connection.id, {
+        scope_enabled: scopeEnabled,
+        allowed_databases: allowedDatabases,
+        allowed_schemas: allowedSchemas,
+        allowed_tables: allowedTables,
+        allowed_dashboards: [],
+      });
+      void queryClient.invalidateQueries({ queryKey: ["visible_tables", datasource, connection.id] });
+      void queryClient.invalidateQueries({ queryKey: ["catalog_tables"] });
+      void queryClient.invalidateQueries({ queryKey: ["catalog-summary"] });
+      onRefresh();
+      toast({
+        title: "Scope saved",
+        description: "Asset Catalog and Rules will now show only your selected catalogs, schemas, and tables.",
+      });
+    } catch (e) {
+      toast({ title: "Scope save failed", description: String(e), variant: "destructive" });
+    } finally {
+      setScopeLoading(false);
+    }
+  };
+
+  const tableLeaf = (table: string) => {
+    const parts = String(table || "").split(".").filter(Boolean);
+    return parts.length >= 3 ? parts[parts.length - 1] : String(table || "");
+  };
+  const tableFqn = (db: string, schema: string, table: string) => `${db}.${schema}.${tableLeaf(table)}`;
+
+  const isDbInScope = (db: string) => allowedDatabases.includes(db);
+  const isSchemaInScope = (db: string, schema: string) =>
+    isDbInScope(db) || allowedSchemas.includes(`${db}.${schema}`);
+  const isTableInScope = (db: string, schema: string, table: string) =>
+    isDbInScope(db) ||
+    isSchemaInScope(db, schema) ||
+    allowedTables.includes(tableFqn(db, schema, table));
+
+  const toggleDb = (db: string) => {
+    if (allowedDatabases.includes(db)) {
+      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
+    } else {
+      setAllowedDatabases((prev) => [...prev, db]);
+      setAllowedSchemas((prev) => prev.filter((key) => !key.startsWith(`${db}.`)));
+      setAllowedTables((prev) => prev.filter((fqn) => !fqn.startsWith(`${db}.`)));
+    }
+  };
+
+  const toggleSchema = (db: string, schema: string) => {
+    const key = `${db}.${schema}`;
+    if (isSchemaInScope(db, schema)) {
+      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
+      setAllowedSchemas((prev) => prev.filter((x) => x !== key));
+      setAllowedTables((prev) => prev.filter((fqn) => !fqn.startsWith(`${key}.`)));
+    } else {
+      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
+      setAllowedSchemas((prev) => [...prev.filter((x) => x !== key), key]);
+      setAllowedTables((prev) => prev.filter((fqn) => !fqn.startsWith(`${key}.`)));
+    }
+  };
+
+  const toggleTable = (db: string, schema: string, table: string) => {
+    const fqn = tableFqn(db, schema, table);
+    if (isTableInScope(db, schema, table)) {
+      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
+      setAllowedSchemas((prev) => prev.filter((x) => x !== `${db}.${schema}`));
+      setAllowedTables((prev) => prev.filter((x) => x !== fqn));
+    } else {
+      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
+      setAllowedSchemas((prev) => prev.filter((x) => x !== `${db}.${schema}`));
+      setAllowedTables((prev) => [...prev.filter((x) => x !== fqn), fqn]);
+    }
+  };
+
+  const filteredDbs = scopeSearch.trim()
+    ? databases.filter((d) => d.toLowerCase().includes(scopeSearch.toLowerCase()))
+    : databases;
 
   return (
-    <div className="container max-w-3xl py-8 space-y-6">
+    <div className="space-y-3">
+      <div className="flex items-center gap-2">
+        <Switch checked={scopeEnabled} onCheckedChange={setScopeEnabled} />
+        <Label>Enable scoped visibility</Label>
+      </div>
+      <p className="text-xs text-muted-foreground">
+        Select catalogs/databases (all tables), schemas (all tables in schema), or individual tables. Only selected items appear in Asset Catalog and rules.
+      </p>
+      <Input
+        placeholder="Search catalog, schema, or table"
+        value={scopeSearch}
+        onChange={(e) => setScopeSearch(e.target.value)}
+        className="max-w-xs"
+      />
+      <ScrollArea className="border rounded-md p-2 h-[320px]">
+        {scopeError && (
+          <div className="bg-destructive/10 border border-destructive/20 rounded p-2 mb-2">
+            <p className="text-[10px] text-destructive flex items-center gap-1">
+              <span className="font-bold">Discovery Error:</span> {scopeError}
+            </p>
+          </div>
+        )}
+        {scopeDatabasesLoading ? (
+          <p className="text-xs text-muted-foreground py-2">Loading catalogs...</p>
+        ) : filteredDbs.length === 0 ? (
+          <p className="text-xs text-muted-foreground py-2">
+            {scopeError ? "Failed to list catalogs. Check permissions." : "No catalogs found."}
+          </p>
+        ) : (
+          <ul className="space-y-0.5 list-none">
+            {filteredDbs.map((db) => {
+              const dbExpanded = expandedDbs.has(db);
+              const schemas = schemasByDb[db] ?? [];
+              const schemasLoading = loadingSchemasFor === db;
+              return (
+                <li key={db}>
+                  <div className="flex items-center gap-2 py-1.5">
+                    <button type="button" className="p-0.5 shrink-0" onClick={() => toggleDbExpanded(db)} aria-label={dbExpanded ? "Collapse" : "Expand"}>
+                      <ChevronRight className={cn("h-4 w-4", dbExpanded && "rotate-90")} />
+                    </button>
+                    <input type="checkbox" checked={isDbInScope(db)} onChange={() => toggleDb(db)} className="shrink-0" />
+                    <span className="text-sm font-medium">{db}</span>
+                    {schemasLoading && <span className="text-xs text-muted-foreground">Loading...</span>}
+                  </div>
+                  {dbExpanded && (
+                    <ul className="list-none pl-6 space-y-0.5 border-l border-muted ml-2">
+                      {schemasLoading ? (
+                        <li className="py-1 text-xs text-muted-foreground">Loading schemas...</li>
+                      ) : schemas.length === 0 ? (
+                        <li className="py-1 text-xs text-muted-foreground">No schemas found</li>
+                      ) : (
+                        schemas.map((sch) => {
+                          const key = `${db}.${sch}`;
+                          const schemaExpanded = expandedSchemas.has(key);
+                          const tables = tablesBySchema[key] ?? [];
+                          const tablesLoading = loadingTablesFor === key;
+                          return (
+                            <li key={key}>
+                              <div className="flex items-center gap-2 py-1">
+                                <button type="button" className="p-0.5 shrink-0" onClick={() => toggleSchemaExpanded(db, sch)} aria-label={schemaExpanded ? "Collapse" : "Expand"}>
+                                  <ChevronRight className={cn("h-4 w-4", schemaExpanded && "rotate-90")} />
+                                </button>
+                                <input type="checkbox" checked={isSchemaInScope(db, sch)} onChange={() => toggleSchema(db, sch)} className="shrink-0" />
+                                <span className="text-sm">{sch}</span>
+                                {tablesLoading && <span className="text-xs text-muted-foreground">Loading tables...</span>}
+                              </div>
+                              {schemaExpanded && (
+                                <ul className="list-none pl-6 border-l border-muted ml-2 py-1 space-y-0.5">
+                                  {tablesLoading ? (
+                                    <li className="text-xs text-muted-foreground">Loading tables...</li>
+                                  ) : tables.length === 0 ? (
+                                    <li className="text-xs text-muted-foreground">No tables</li>
+                                  ) : (
+                                    tables.map((t) => (
+                                      <li key={t} className="text-xs flex items-center gap-2 py-0.5">
+                                        <span className="w-4 shrink-0" aria-hidden />
+                                        <input
+                                          type="checkbox"
+                                          checked={isTableInScope(db, sch, t)}
+                                          onChange={() => toggleTable(db, sch, t)}
+                                          className="shrink-0"
+                                        />
+                                        <span className={isTableInScope(db, sch, t) ? "text-foreground" : "text-muted-foreground"}>{t}</span>
+                                      </li>
+                                    ))
+                                  )}
+                                </ul>
+                              )}
+                            </li>
+                          );
+                        })
+                      )}
+                    </ul>
+                  )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </ScrollArea>
+      <p className="text-xs text-muted-foreground">
+        Allowed: {allowedDatabases.length} database(s) · {allowedSchemas.length} schema(s) · {allowedTables.length} table(s)
+      </p>
+      <div className="flex gap-2 flex-wrap">
+        <Button size="sm" onClick={handleSaveScope} disabled={scopeLoading}>
+          {scopeLoading ? "Saving..." : "Save Scope"}
+        </Button>
+        {onPreviewVisibleTables ? (
+          <Button size="sm" variant="outline" onClick={onPreviewVisibleTables}>
+            Preview visible tables
+          </Button>
+        ) : null}
+      </div>
+      {footerActions}
+    </div>
+  );
+}
+
+function WorkspaceNativeIntegrations() {
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const { user } = useAuth();
+  const { connections, refreshConnections, setActiveConnectionId } = useConnectionContext();
+  const [context, setContext] = React.useState<Record<string, unknown> | null>(null);
+  const [hasTriggered, setHasTriggered] = React.useState(false);
+  const [isConnecting, setIsConnecting] = React.useState(false);
+  const [connectError, setConnectError] = React.useState<string | null>(null);
+
+  const handleConnectWorkspace = async () => {
+    setHasTriggered(true);
+    setIsConnecting(true);
+    setConnectError(null);
+    try {
+      const ctxData = await apiGet<Record<string, unknown>>("/workspace/context", 20_000);
+      setContext(ctxData);
+      setActiveConnectionId("databricks", WORKSPACE_CONNECTION_ID);
+      if (ctxData?.connection) {
+        const wsConn = ctxData.connection as Connection;
+        queryClient.setQueryData<{ datasource: string; connections: Connection[] }>(
+          ["integrations-connections", "databricks"],
+          (old) => {
+            const prev = old?.connections ?? [];
+            const exists = prev.some((c) => c.id === wsConn.id);
+            return {
+              datasource: "databricks",
+              connections: exists
+                ? prev.map((c) => (c.id === wsConn.id ? wsConn : c))
+                : [...prev, wsConn],
+            };
+          },
+        );
+      }
+      void refreshConnections("databricks");
+    } catch (err) {
+      setContext(null);
+      setConnectError(err instanceof Error ? err.message : "Failed to connect workspace identity.");
+    } finally {
+      setIsConnecting(false);
+    }
+  };
+
+  const conn =
+    (context?.connection as Connection | undefined) ??
+    connections.find((c) => c.id === WORKSPACE_CONNECTION_ID);
+  const catalogs = (context?.unity_catalogs as string[]) ?? [];
+  const isConnected = hasTriggered && conn?.test_status === "connected" && !connectError;
+
+  return (
+    <div className="container max-w-4xl py-8 space-y-6">
       <div>
         <h1 className="text-2xl font-bold tracking-tight">Databricks Workspace</h1>
         <p className="text-muted-foreground mt-1">
-          This App uses your Databricks workspace identity. No Personal Access Token or manual connection setup is required.
+          Connect using your Databricks workspace identity, then choose which catalogs, schemas, and tables to monitor.
         </p>
       </div>
       <Card>
-        <CardHeader>
+        <CardHeader className="flex flex-row items-center justify-between gap-4 space-y-0">
           <CardTitle className="flex items-center gap-2">
-            {conn?.test_status === "connected" ? (
-              <CheckCircle2 className="h-5 w-5 text-green-600" />
-            ) : (
+            {isConnecting ? (
               <Loader2 className="h-5 w-5 animate-spin text-muted-foreground" />
+            ) : isConnected ? (
+              <CheckCircle2 className="h-5 w-5 text-green-600" />
+            ) : connectError ? (
+              <XCircle className="h-5 w-5 text-destructive" />
+            ) : (
+              <AlertCircle className="h-5 w-5 text-muted-foreground" />
             )}
             Workspace connection
           </CardTitle>
+          <Button onClick={handleConnectWorkspace} disabled={isConnecting}>
+            {isConnecting ? (
+              <>
+                <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                Connecting...
+              </>
+            ) : hasTriggered ? (
+              "Refresh Workspace Connection"
+            ) : (
+              "Connect Workspace Identity"
+            )}
+          </Button>
         </CardHeader>
         <CardContent className="space-y-3 text-sm">
-          {isLoading && !conn ? <Skeleton className="h-20 w-full" /> : null}
-          {conn ? (
+          {!hasTriggered ? (
+            <p className="text-muted-foreground">
+              Click <strong>Connect Workspace Identity</strong> to verify your workspace connection and select which catalogs, schemas, and tables to include.
+            </p>
+          ) : null}
+          {isConnecting ? <Skeleton className="h-20 w-full" /> : null}
+          {connectError ? (
+            <Alert variant="destructive">
+              <AlertTitle>Workspace connection failed</AlertTitle>
+              <AlertDescription>{connectError}</AlertDescription>
+            </Alert>
+          ) : null}
+          {hasTriggered && !isConnecting && conn ? (
             <>
               <div><span className="font-medium">Connection:</span> {conn.connection_name}</div>
               <div><span className="font-medium">Status:</span> {statusBadge(conn.test_status || "connected")}</div>
@@ -177,13 +694,13 @@ function WorkspaceNativeIntegrations() {
               ) : null}
             </>
           ) : null}
-          {typeof context?.workspace_host === "string" ? (
+          {hasTriggered && typeof context?.workspace_host === "string" ? (
             <div><span className="font-medium">Workspace:</span> {context.workspace_host}</div>
           ) : null}
           {user ? (
             <div><span className="font-medium">Signed in as:</span> {user.username} ({user.role})</div>
           ) : null}
-          {catalogs.length ? (
+          {hasTriggered && catalogs.length ? (
             <div>
               <span className="font-medium">Unity Catalogs detected:</span>
               <div className="flex flex-wrap gap-1 mt-2">
@@ -195,10 +712,38 @@ function WorkspaceNativeIntegrations() {
           ) : null}
         </CardContent>
       </Card>
+
+      {isConnected && conn ? (
+        <Card>
+          <CardHeader>
+            <CardTitle className="text-base">Select Catalog, Schema &amp; Tables</CardTitle>
+          </CardHeader>
+          <CardContent>
+            <ConnectionScopeTree
+              datasource="databricks"
+              connection={conn}
+              active={isConnected}
+              onRefresh={() => {
+                void refreshConnections("databricks");
+              }}
+              footerActions={
+                <div className="flex gap-2 pt-2">
+                  <Button size="sm" variant="outline" onClick={() => navigate("/tables")}>
+                    Open Asset Catalog
+                  </Button>
+                </div>
+              }
+            />
+          </CardContent>
+        </Card>
+      ) : null}
+
       <Alert>
-        <AlertTitle>Ready to use</AlertTitle>
+        <AlertTitle>{isConnected ? "Select Scope to Continue" : "Workspace Identity Standby"}</AlertTitle>
         <AlertDescription>
-          Open Asset Catalog or Dashboard to browse schemas and run data quality checks using your workspace permissions.
+          {isConnected
+            ? "Choose the specific catalogs, schemas, or tables above and click Save Scope so Asset Catalog only shows the data assets you selected."
+            : "Click Connect Workspace Identity above to verify your workspace connection, or switch to Manual Connection to enter warehouse credentials directly."}
         </AlertDescription>
       </Alert>
     </div>
@@ -208,25 +753,63 @@ function WorkspaceNativeIntegrations() {
 function IntegrationsLegacy() {
   const [datasource, setDatasource] = React.useState<Datasource>(DATASOURCE);
   const [connectionId, setConnectionId] = React.useState<string | null>(null);
+  const [pendingConnection, setPendingConnection] = React.useState<Connection | null>(null);
   const [step, setStep] = React.useState(1);
   const [deleteTarget, setDeleteTarget] = React.useState<{ id: string; name: string } | null>(null);
+  const [deleteConfirmStep, setDeleteConfirmStep] = React.useState<1 | 2>(1);
   const [previewOpen, setPreviewOpen] = React.useState(false);
   const [previewTables, setPreviewTables] = React.useState<Array<{ table_name?: string; catalog?: string; database?: string; schema?: string; name?: string }>>([]);
   const { setActiveConnectionId, refreshConnections, connections: allConnections, isLoading: listLoading, isRefreshing: listRefreshing, isError: listError } = useConnectionContext();
 
   const queryClient = useQueryClient();
-  const connections = React.useMemo(
-    () => allConnections.filter((c) => (c.datasource || "").toLowerCase() === datasource),
-    [allConnections, datasource],
-  );
+  const connections = React.useMemo(() => {
+    const filtered = allConnections.filter((c) => (c.datasource || "").toLowerCase() === datasource);
+    if (
+      pendingConnection &&
+      (pendingConnection.datasource || "").toLowerCase() === datasource &&
+      !filtered.some((c) => c.id === pendingConnection.id)
+    ) {
+      return [...filtered, pendingConnection];
+    }
+    return filtered;
+  }, [allConnections, datasource, pendingConnection]);
 
-  const selected = connectionId ? connections.find((c) => c.id === connectionId) : null;
+  const selected = connectionId
+    ? connections.find((c) => c.id === connectionId) ??
+      (pendingConnection?.id === connectionId ? pendingConnection : null)
+    : null;
 
   React.useEffect(() => {
-    if (connectionId && !connections.find((c) => c.id === connectionId)) {
+    if (pendingConnection && allConnections.some((c) => c.id === pendingConnection.id)) {
+      setPendingConnection(null);
+    }
+  }, [allConnections, pendingConnection]);
+
+  React.useEffect(() => {
+    if (
+      connectionId &&
+      !listLoading &&
+      !listRefreshing &&
+      !connections.find((c) => c.id === connectionId)
+    ) {
       setConnectionId(null);
     }
-  }, [connections, connectionId]);
+  }, [connections, connectionId, listLoading, listRefreshing]);
+
+  const upsertCachedConnection = React.useCallback(
+    (conn: Connection) => {
+      setPendingConnection(conn);
+      queryClient.setQueryData<{ datasource: string; connections: Connection[] }>(
+        ["integrations-connections", datasource],
+        (old) => {
+          const prev = old?.connections ?? [];
+          if (prev.some((c) => c.id === conn.id)) return old ?? { datasource, connections: prev };
+          return { datasource, connections: [...prev, conn] };
+        },
+      );
+    },
+    [datasource, queryClient],
+  );
 
   const handleNewConnection = async () => {
     try {
@@ -234,10 +817,10 @@ function IntegrationsLegacy() {
         connection_name: `New ${CREDENTIAL_FIELDS[datasource].name}`,
         environment: "DEV",
       });
-      void queryClient.invalidateQueries({ queryKey: ["integrations-connections", datasource] });
-      void refreshConnections();
+      upsertCachedConnection(conn);
       setConnectionId(conn.id);
       setStep(1);
+      void refreshConnections(datasource);
       toast({ title: "Connection created", description: "Configure details and test." });
     } catch (e) {
       toast({ title: "Failed to create connection", description: String(e), variant: "destructive" });
@@ -252,10 +835,10 @@ function IntegrationsLegacy() {
         region: conn.region ?? undefined,
         description: conn.description ?? undefined,
       });
-      void queryClient.invalidateQueries({ queryKey: ["integrations-connections", datasource] });
-      void refreshConnections();
+      upsertCachedConnection(created);
       setConnectionId(created.id);
       setStep(1);
+      void refreshConnections(datasource);
       toast({ title: "Duplicated", description: "Configure credentials for the new connection." });
     } catch (e) {
       toast({ title: "Duplicate failed", description: String(e), variant: "destructive" });
@@ -265,10 +848,18 @@ function IntegrationsLegacy() {
   const handleDelete = async (id: string) => {
     try {
       await deleteConnection(datasource, id);
-      void queryClient.invalidateQueries({ queryKey: ["integrations-connections", datasource] });
-      void refreshConnections();
+      if (pendingConnection?.id === id) setPendingConnection(null);
+      queryClient.setQueryData<{ datasource: string; connections: Connection[] }>(
+        ["integrations-connections", datasource],
+        (old) => {
+          if (!old?.connections) return old;
+          return { ...old, connections: old.connections.filter((c) => c.id !== id) };
+        },
+      );
+      void refreshConnections(datasource);
       if (connectionId === id) setConnectionId(connections.find((c) => c.id !== id)?.id ?? null);
       setDeleteTarget(null);
+      setDeleteConfirmStep(1);
       toast({ title: "Connection deleted" });
     } catch (e) {
       toast({ title: "Delete failed", description: String(e), variant: "destructive" });
@@ -370,6 +961,7 @@ function IntegrationsLegacy() {
                           className="h-7 w-7"
                           onClick={(e) => {
                             e.stopPropagation();
+                            setDeleteConfirmStep(1);
                             setDeleteTarget({ id: c.id, name: c.connection_name });
                           }}
                         >
@@ -402,8 +994,7 @@ function IntegrationsLegacy() {
             step={step}
             setStep={setStep}
             onRefresh={() => {
-              void queryClient.invalidateQueries({ queryKey: ["integrations-connections", datasource] });
-              void refreshConnections();
+              void refreshConnections(datasource);
             }}
             onPreviewVisibleTables={handlePreviewVisibleTables}
             onActivate={(connId) => setActiveConnectionId(datasource, connId)}
@@ -415,17 +1006,43 @@ function IntegrationsLegacy() {
         )}
       </div>
 
-      <AlertDialog open={!!deleteTarget} onOpenChange={() => setDeleteTarget(null)}>
+      <AlertDialog
+        open={!!deleteTarget}
+        onOpenChange={(open) => {
+          if (!open) {
+            setDeleteTarget(null);
+            setDeleteConfirmStep(1);
+          }
+        }}
+      >
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete connection?</AlertDialogTitle>
+            <AlertDialogTitle>
+              {deleteConfirmStep === 1 ? "Delete connection?" : "Are you sure you want to delete?"}
+            </AlertDialogTitle>
             <AlertDialogDescription>
-              This will remove &quot;{deleteTarget?.name}&quot;. Credentials stored in Secrets Manager are not removed. This action cannot be undone.
+              {deleteConfirmStep === 1
+                ? `This will remove "${deleteTarget?.name}". Credentials stored in Secrets Manager are not removed.`
+                : `Please confirm again: permanently delete "${deleteTarget?.name}"? Existing rules and schedules for this connection may stop working. This action cannot be undone.`}
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
             <AlertDialogCancel>Cancel</AlertDialogCancel>
-            <AlertDialogAction onClick={() => deleteTarget && handleDelete(deleteTarget.id)} className="bg-destructive text-destructive-foreground">Delete</AlertDialogAction>
+            {deleteConfirmStep === 1 ? (
+              <Button
+                variant="destructive"
+                onClick={() => setDeleteConfirmStep(2)}
+              >
+                Delete
+              </Button>
+            ) : (
+              <AlertDialogAction
+                onClick={() => deleteTarget && handleDelete(deleteTarget.id)}
+                className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+              >
+                Yes, Delete Permanently
+              </AlertDialogAction>
+            )}
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
@@ -497,29 +1114,9 @@ function ConnectionSetupStepper({
     remediation?: ConnectionRemediation;
   } | null>(null);
   const [liveStages, setLiveStages] = React.useState<ConnectionStage[]>([]);
-  const [scopeEnabled, setScopeEnabled] = React.useState(connection.scope_enabled);
-  const [allowedDatabases, setAllowedDatabases] = React.useState<string[]>(connection.allowed_databases ?? []);
-  const [allowedSchemas, setAllowedSchemas] = React.useState<string[]>(connection.allowed_schemas ?? []);
-  const [allowedTables, setAllowedTables] = React.useState<string[]>(connection.allowed_tables ?? []);
   React.useEffect(() => {
-    setScopeEnabled(connection.scope_enabled);
-    setAllowedDatabases(connection.allowed_databases ?? []);
-    setAllowedSchemas(connection.allowed_schemas ?? []);
-    setAllowedTables(connection.allowed_tables ?? []);
-    setDatabases([]);
     setStep(1);
-  }, [connection.id, connection.scope_enabled, connection.allowed_databases, connection.allowed_schemas, connection.allowed_tables]);
-  const [scopeSearch, setScopeSearch] = React.useState("");
-  const [databases, setDatabases] = React.useState<string[]>([]);
-  const [schemasByDb, setSchemasByDb] = React.useState<Record<string, string[]>>({});
-  const [tablesBySchema, setTablesBySchema] = React.useState<Record<string, string[]>>({});
-  const [expandedDbs, setExpandedDbs] = React.useState<Set<string>>(new Set());
-  const [expandedSchemas, setExpandedSchemas] = React.useState<Set<string>>(new Set());
-  const [scopeLoading, setScopeLoading] = React.useState(false);
-  const [scopeDatabasesLoading, setScopeDatabasesLoading] = React.useState(false);
-  const [scopeError, setScopeError] = React.useState<string | null>(null);
-  const [loadingSchemasFor, setLoadingSchemasFor] = React.useState<string | null>(null);
-  const [loadingTablesFor, setLoadingTablesFor] = React.useState<string | null>(null);
+  }, [connection.id]);
   const queryClient = useQueryClient();
 
   const steps = [
@@ -534,22 +1131,33 @@ function ConnectionSetupStepper({
 
   const handleSaveDraft = async () => {
     try {
-      await updateConnection(datasource, connection.id, {
+      const updated = await updateConnection(datasource, connection.id, {
         connection_name: details.connection_name,
         region: details.region || undefined,
         description: details.description || undefined,
         owner_team: details.owner_team || undefined,
         s3_root: datasource === "databricks" ? details.s3_root.trim() : undefined,
       });
+      if (updated) {
+        queryClient.setQueryData<{ datasource: string; connections: Connection[] }>(
+          ["integrations-connections", datasource],
+          (old) => {
+            if (!old?.connections) return old;
+            return {
+              ...old,
+              connections: old.connections.map((c) => (c.id === updated.id ? { ...c, ...updated } : c)),
+            };
+          },
+        );
+      }
       const payload: Record<string, string> = {};
       CREDENTIAL_FIELDS[datasource].fields.forEach((f) => {
         const v = (credForm[f.key] ?? "").trim();
-        if (v && (v !== "â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢" || !connection.id)) payload[f.key] = v;
+        if (v && v !== "••••••••") payload[f.key] = v;
       });
       if (Object.keys(payload).length > 0) {
         await saveConnectionCredentials(datasource, connection.id, { payload });
       }
-      void queryClient.invalidateQueries({ queryKey: ["integrations-connections", datasource] });
       onRefresh();
       toast({ title: "Draft saved" });
     } catch (e) {
@@ -560,7 +1168,6 @@ function ConnectionSetupStepper({
   const handleTest = async () => {
     setTestLoading(true);
     setTestResult(null);
-    setScopeError(null);
     const isDatabricks = datasource === "databricks";
     if (isDatabricks) {
       const initial = DATABRICKS_VERIFY_STAGES.map((s) => ({
@@ -628,159 +1235,6 @@ function ConnectionSetupStepper({
     }
   };
 
-  const loadSchemasForDb = React.useCallback(async (db: string) => {
-    setLoadingSchemasFor(db);
-    setScopeError(null);
-    try {
-      const res = await listSchemas(datasource, connection.id, db);
-      setSchemasByDb((prev) => ({ ...prev, [db]: res.schemas ?? [] }));
-    } catch (e) {
-
-      setSchemasByDb((prev) => ({ ...prev, [db]: [] }));
-      setScopeError(String(e));
-    } finally {
-      setLoadingSchemasFor(null);
-    }
-  }, [datasource, connection.id]);
-
-  const loadTablesForSchema = React.useCallback(async (db: string, schema: string) => {
-    const key = `${db}.${schema}`;
-    setLoadingTablesFor(key);
-    try {
-      const res = await listTables(datasource, connection.id, db, schema);
-      setTablesBySchema((prev) => ({ ...prev, [key]: res.tables ?? [] }));
-    } catch {
-      setTablesBySchema((prev) => ({ ...prev, [key]: [] }));
-    } finally {
-      setLoadingTablesFor(null);
-    }
-  }, [datasource, connection.id]);
-
-  const toggleDbExpanded = (db: string) => {
-    setExpandedDbs((prev) => {
-      const next = new Set(prev);
-      if (next.has(db)) next.delete(db);
-      else next.add(db);
-      return next;
-    });
-    if (!schemasByDb[db]) loadSchemasForDb(db);
-  };
-
-  const toggleSchemaExpanded = (db: string, schema: string) => {
-    const key = `${db}.${schema}`;
-    setExpandedSchemas((prev) => {
-      const next = new Set(prev);
-      if (next.has(key)) next.delete(key);
-      else next.add(key);
-      return next;
-    });
-    if (!tablesBySchema[key]) loadTablesForSchema(db, schema);
-  };
-
-  // Auto-fetch databases when Step 3 (Scope) is open and connection is successfully tested
-  React.useEffect(() => {
-    if (step !== 3 || !canProceedToScope || !connection.id) return;
-    let cancelled = false;
-    setScopeDatabasesLoading(true);
-    setScopeError(null);
-    listDatabases(datasource, connection.id)
-      .then((res) => {
-        if (!cancelled) {
-          setDatabases(res.databases ?? []);
-          setSchemasByDb({});
-          setTablesBySchema({});
-        }
-      })
-
-      .catch((e) => {
-        if (!cancelled) {
-          setDatabases([]);
-          setScopeError(String(e));
-        }
-      })
-      .finally(() => {
-        if (!cancelled) setScopeDatabasesLoading(false);
-      });
-    return () => { cancelled = true; };
-  }, [step, canProceedToScope, connection.id, datasource]);
-
-  const handleSaveScope = async () => {
-    setScopeLoading(true);
-    try {
-      await saveScope(datasource, connection.id, {
-        scope_enabled: scopeEnabled,
-        allowed_databases: allowedDatabases,
-        allowed_schemas: allowedSchemas,
-        allowed_tables: allowedTables,
-        allowed_dashboards: [],
-      });
-      void queryClient.invalidateQueries({ queryKey: ["visible_tables", datasource, connection.id] });
-      void queryClient.invalidateQueries({ queryKey: ["catalog_tables"] });
-      void queryClient.invalidateQueries({ queryKey: ["catalog-summary"] });
-      onRefresh();
-      toast({
-        title: "Scope saved",
-        description: "Run Refresh inventory in Asset Catalog to apply scope limits to the table tree.",
-      });
-    } catch (e) {
-      toast({ title: "Scope save failed", description: String(e), variant: "destructive" });
-    } finally {
-      setScopeLoading(false);
-    }
-  };
-
-  const tableLeaf = (table: string) => {
-    const parts = String(table || "").split(".").filter(Boolean);
-    return parts.length >= 3 ? parts[parts.length - 1] : String(table || "");
-  };
-  const tableFqn = (db: string, schema: string, table: string) => `${db}.${schema}.${tableLeaf(table)}`;
-
-  const isDbInScope = (db: string) => allowedDatabases.includes(db);
-  const isSchemaInScope = (db: string, schema: string) =>
-    isDbInScope(db) || allowedSchemas.includes(`${db}.${schema}`);
-  const isTableInScope = (db: string, schema: string, table: string) =>
-    isDbInScope(db) ||
-    isSchemaInScope(db, schema) ||
-    allowedTables.includes(tableFqn(db, schema, table));
-
-  const toggleDb = (db: string) => {
-    if (allowedDatabases.includes(db)) {
-      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
-    } else {
-      setAllowedDatabases((prev) => [...prev, db]);
-      setAllowedSchemas((prev) => prev.filter((key) => !key.startsWith(`${db}.`)));
-      setAllowedTables((prev) => prev.filter((fqn) => !fqn.startsWith(`${db}.`)));
-    }
-  };
-
-  const toggleSchema = (db: string, schema: string) => {
-    const key = `${db}.${schema}`;
-    if (isSchemaInScope(db, schema)) {
-      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
-      setAllowedSchemas((prev) => prev.filter((x) => x !== key));
-      setAllowedTables((prev) => prev.filter((fqn) => !fqn.startsWith(`${key}.`)));
-    } else {
-      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
-      setAllowedSchemas((prev) => [...prev.filter((x) => x !== key), key]);
-      setAllowedTables((prev) => prev.filter((fqn) => !fqn.startsWith(`${key}.`)));
-    }
-  };
-
-  const toggleTable = (db: string, schema: string, table: string) => {
-    const fqn = tableFqn(db, schema, table);
-    if (isTableInScope(db, schema, table)) {
-      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
-      setAllowedSchemas((prev) => prev.filter((x) => x !== `${db}.${schema}`));
-      setAllowedTables((prev) => prev.filter((x) => x !== fqn));
-    } else {
-      setAllowedDatabases((prev) => prev.filter((x) => x !== db));
-      setAllowedSchemas((prev) => prev.filter((x) => x !== `${db}.${schema}`));
-      setAllowedTables((prev) => [...prev.filter((x) => x !== fqn), fqn]);
-    }
-  };
-
-  const filteredDbs = scopeSearch.trim() ? databases.filter((d) => d.toLowerCase().includes(scopeSearch.toLowerCase())) : databases;
-
   return (
     <div className="flex h-full flex-col overflow-hidden bento-card">
       <div className="shrink-0 flex flex-wrap items-center gap-2 border-b border-slate-100 bg-slate-50/50 px-5 py-3">
@@ -831,10 +1285,42 @@ function ConnectionSetupStepper({
                 <Accordion type="single" collapsible>
                   <AccordionItem value="creds" className="border rounded-md">
                     <AccordionTrigger className="px-3 py-2 text-sm">Credentials</AccordionTrigger>
-                    <AccordionContent className="px-3 pb-3 grid gap-2">
+                    <AccordionContent className="px-3 pb-3 grid gap-2.5">
                       {CREDENTIAL_FIELDS[datasource].fields.map((f) => (
                         <div key={f.key} className="grid gap-1">
-                          <Label className="text-xs">{f.label}</Label>
+                          <div className="flex items-center justify-between gap-2">
+                            <Label className="text-xs">{f.label}</Label>
+                            {f.guide ? (
+                              <Popover>
+                                <PopoverTrigger asChild>
+                                  <button
+                                    type="button"
+                                    aria-label={`Guide for ${f.label}`}
+                                    title={`How to get ${f.label}`}
+                                    className="inline-flex h-5 w-5 items-center justify-center rounded-full border border-slate-300 text-slate-500 hover:border-sky-500 hover:bg-sky-50 hover:text-sky-600 transition-colors focus:outline-none focus:ring-2 focus:ring-sky-400"
+                                  >
+                                    <Info className="h-3 w-3" />
+                                  </button>
+                                </PopoverTrigger>
+                                <PopoverContent align="end" className="w-80 p-3.5 text-xs space-y-2 shadow-lg">
+                                  <div className="font-semibold text-slate-900 flex items-center gap-1.5">
+                                    <Info className="h-3.5 w-3.5 text-sky-600 shrink-0" />
+                                    {f.guide.title}
+                                  </div>
+                                  <ol className="list-decimal pl-4 space-y-1 text-slate-600">
+                                    {f.guide.steps.map((s, idx) => (
+                                      <li key={idx}>{s}</li>
+                                    ))}
+                                  </ol>
+                                  {f.guide.example ? (
+                                    <div className="rounded bg-slate-100 px-2 py-1 font-mono text-[11px] text-slate-700 break-all">
+                                      Example: {f.guide.example}
+                                    </div>
+                                  ) : null}
+                                </PopoverContent>
+                              </Popover>
+                            ) : null}
+                          </div>
                           <Input
                             type={f.type ?? "text"}
                             placeholder={f.placeholder}
@@ -987,111 +1473,20 @@ function ConnectionSetupStepper({
               </CardHeader>
             </CollapsibleTrigger>
             <CollapsibleContent>
-              <CardContent className="pt-0 space-y-3">
-                <div className="flex items-center gap-2">
-                  <Switch checked={scopeEnabled} onCheckedChange={setScopeEnabled} />
-                  <Label>Enable scoped visibility</Label>
-                </div>
-                <p className="text-xs text-muted-foreground">Select databases (all tables), schemas (all tables in schema), or individual tables. Only selected items appear in rules, anomalies, and the asset catalog.</p>
-                <Input placeholder="Search database, schema, or table" value={scopeSearch} onChange={(e) => setScopeSearch(e.target.value)} className="max-w-xs" />
-                <ScrollArea className="border rounded-md p-2 h-[320px]">
-                  {scopeError && (
-                    <div className="bg-destructive/10 border border-destructive/20 rounded p-2 mb-2">
-                      <p className="text-[10px] text-destructive flex items-center gap-1">
-                        <span className="font-bold">Discovery Error:</span> {scopeError}
-                      </p>
+              <CardContent className="pt-0">
+                <ConnectionScopeTree
+                  datasource={datasource}
+                  connection={connection}
+                  active={step === 3 && canProceedToScope}
+                  onRefresh={onRefresh}
+                  onPreviewVisibleTables={onPreviewVisibleTables}
+                  footerActions={
+                    <div className="flex gap-2">
+                      <Button size="sm" variant="outline" onClick={() => setStep(2)}>Back</Button>
+                      <Button size="sm" onClick={() => setStep(4)}>Next: Save & Activate</Button>
                     </div>
-                  )}
-                  {scopeDatabasesLoading ? (
-                    <p className="text-xs text-muted-foreground py-2">Loading databases…</p>
-                  ) : filteredDbs.length === 0 ? (
-                    <p className="text-xs text-muted-foreground py-2">
-                      {scopeError ? "Failed to list databases. Check permissions." : "No databases found. Test the connection first."}
-                    </p>
-                  ) : (
-                    <ul className="space-y-0.5 list-none">
-                      {filteredDbs.map((db) => {
-                        const dbExpanded = expandedDbs.has(db);
-                        const schemas = schemasByDb[db] ?? [];
-                        const schemasLoading = loadingSchemasFor === db;
-                        return (
-                          <li key={db}>
-                            <div className="flex items-center gap-2 py-1.5">
-                              <button type="button" className="p-0.5 shrink-0" onClick={() => toggleDbExpanded(db)} aria-label={dbExpanded ? "Collapse" : "Expand"}>
-                                <ChevronRight className={cn("h-4 w-4", dbExpanded && "rotate-90")} />
-                              </button>
-                              <input type="checkbox" checked={isDbInScope(db)} onChange={() => toggleDb(db)} className="shrink-0" />
-                              <span className="text-sm font-medium">{db}</span>
-                              {schemasLoading && <span className="text-xs text-muted-foreground">Loadingâ€¦</span>}
-                            </div>
-                            {dbExpanded && (
-                              <ul className="list-none pl-6 space-y-0.5 border-l border-muted ml-2">
-                                {schemasLoading ? (
-                                  <li className="py-1 text-xs text-muted-foreground">Loading schemasâ€¦</li>
-                                ) : schemas.length === 0 ? (
-                                  <li className="py-1 text-xs text-muted-foreground">No datasets found</li>
-                                ) : (
-                                  schemas.map((sch) => {
-                                    const key = `${db}.${sch}`;
-                                    const schemaExpanded = expandedSchemas.has(key);
-                                    const tables = tablesBySchema[key] ?? [];
-                                    const tablesLoading = loadingTablesFor === key;
-                                    return (
-                                      <li key={key}>
-                                        <div className="flex items-center gap-2 py-1">
-                                          <button type="button" className="p-0.5 shrink-0" onClick={() => toggleSchemaExpanded(db, sch)} aria-label={schemaExpanded ? "Collapse" : "Expand"}>
-                                            <ChevronRight className={cn("h-4 w-4", schemaExpanded && "rotate-90")} />
-                                          </button>
-                                          <input type="checkbox" checked={isSchemaInScope(db, sch)} onChange={() => toggleSchema(db, sch)} className="shrink-0" />
-                                          <span className="text-sm">{sch}</span>
-
-                                          {tablesLoading && <span className="text-xs text-muted-foreground">Loading tablesâ€¦</span>}
-                                        </div>
-                                        {schemaExpanded && (
-                                          <ul className="list-none pl-6 border-l border-muted ml-2 py-1 space-y-0.5">
-                                            {tablesLoading ? (
-                                              <li className="text-xs text-muted-foreground">Loading tablesâ€¦</li>
-                                            ) : tables.length === 0 ? (
-                                              <li className="text-xs text-muted-foreground">No tables</li>
-                                            ) : (
-                                              tables.map((t) => (
-                                                <li key={t} className="text-xs flex items-center gap-2 py-0.5">
-                                                  <span className="w-4 shrink-0" aria-hidden />
-                                                  <input
-                                                    type="checkbox"
-                                                    checked={isTableInScope(db, sch, t)}
-                                                    onChange={() => toggleTable(db, sch, t)}
-                                                    className="shrink-0"
-                                                  />
-                                                  <span className={isTableInScope(db, sch, t) ? "text-foreground" : "text-muted-foreground"}>{t}</span>
-                                                </li>
-                                              ))
-                                            )}
-                                          </ul>
-                                        )}
-                                      </li>
-                                    );
-                                  })
-                                )}
-                              </ul>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )}
-                </ScrollArea>
-                <p className="text-xs text-muted-foreground">
-                  Allowed: {allowedDatabases.length} database(s) · {allowedSchemas.length} schema(s) · {allowedTables.length} table(s)
-                </p>
-                <div className="flex gap-2 flex-wrap">
-                  <Button size="sm" onClick={handleSaveScope} disabled={scopeLoading}>{scopeLoading ? "Savingâ€¦" : "Save Scope"}</Button>
-                  <Button size="sm" variant="outline" onClick={onPreviewVisibleTables}>Preview visible tables</Button>
-                </div>
-                <div className="flex gap-2">
-                  <Button size="sm" variant="outline" onClick={() => setStep(2)}>Back</Button>
-                  <Button size="sm" onClick={() => setStep(4)}>Next: Save & Activate</Button>
-                </div>
+                  }
+                />
               </CardContent>
             </CollapsibleContent>
           </Card>
@@ -1131,8 +1526,44 @@ function ConnectionSetupStepper({
 
 export default function Integrations() {
   const { isWorkspaceNative } = useAuth();
-  if (isWorkspaceNative) {
-    return <WorkspaceNativeIntegrations />;
+  const [connectionMode, setConnectionMode] = React.useState<
+    "workspace" | "manual"
+  >("workspace");
+
+  if (!isWorkspaceNative) {
+    return <IntegrationsLegacy />;
   }
-  return <IntegrationsLegacy />;
+
+  return (
+    <div className="space-y-6">
+      <div>
+        <h2 className="text-xl font-semibold">Databricks Connection</h2>
+        <p className="text-sm text-muted-foreground mt-1">
+          Choose how SentrixDQ connects to your Databricks workspace.
+        </p>
+      </div>
+
+      <div className="flex flex-wrap gap-2">
+        <Button
+          variant={connectionMode === "workspace" ? "default" : "outline"}
+          onClick={() => setConnectionMode("workspace")}
+        >
+          Workspace Identity
+        </Button>
+
+        <Button
+          variant={connectionMode === "manual" ? "default" : "outline"}
+          onClick={() => setConnectionMode("manual")}
+        >
+          Manual Connection
+        </Button>
+      </div>
+
+      {connectionMode === "workspace" ? (
+        <WorkspaceNativeIntegrations />
+      ) : (
+        <IntegrationsLegacy />
+      )}
+    </div>
+  );
 }

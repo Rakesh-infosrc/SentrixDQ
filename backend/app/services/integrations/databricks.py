@@ -90,6 +90,10 @@ def test_databricks(payload: dict[str, Any]) -> TestResult:
     ok, api_message = test_workspace_via_api(p)
     api_latency_ms = round((time.perf_counter() - start) * 1000, 2)
     if not ok:
+        if p.get("http_path") and ("401" in api_message or "403" in api_message):
+            sql_result = _test_databricks_sql(p)
+            if sql_result.status == "success":
+                return sql_result
         return safe_failure(api_message, p)
 
     if p.get("http_path"):

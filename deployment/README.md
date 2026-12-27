@@ -1,6 +1,6 @@
-# Data Sentinel — Deployment Package
+# SentrixDQ — Deployment Package
 
-This folder contains everything required to deploy Data Sentinel as a **Databricks App** (FastAPI + React static bundle).
+This folder contains everything required to deploy SentrixDQ as a **Databricks App** (FastAPI + React static bundle).
 
 ## Layout
 

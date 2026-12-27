@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Deployment validation harness for Data Sentinel Databricks App packaging.
+Deployment validation harness for SentrixDQ Databricks App packaging.
 
 Run from repository root:
   python deployment/validate_deployment.py
@@ -406,7 +406,7 @@ def run_databricks_bundle_validate() -> list[CheckResult]:
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Validate Data Sentinel Databricks App deployment package.")
+    parser = argparse.ArgumentParser(description="Validate SentrixDQ Databricks App deployment package.")
     parser.add_argument("--live", action="store_true", help="Start uvicorn and probe HTTP endpoints.")
     parser.add_argument("--json", action="store_true", help="Emit JSON report.")
     args = parser.parse_args()
@@ -454,7 +454,7 @@ def main() -> int:
     if args.json:
         print(json.dumps(report, indent=2))
     else:
-        print("Data Sentinel — Deployment Validation Report")
+        print("SentrixDQ — Deployment Validation Report")
         print("=" * 60)
         for c in checks:
             mark = "PASS" if c.passed else ("WARN" if c.severity == "warning" else "FAIL")

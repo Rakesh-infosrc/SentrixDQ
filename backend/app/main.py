@@ -1,11 +1,10 @@
 # DQ Demo — slim FastAPI entry (Dashboard + Asset Catalog + Databricks Integrations)
 from __future__ import annotations
 
-import time
-
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 
 from app.api.routes_apps import router as apps_router
@@ -18,14 +17,16 @@ from app.api.routes_catalog import router as catalog_router
 from app.api.routes_dashboard import router as dashboard_router
 from app.api.routes_health import router as health_router
 from app.api.routes_history import router as history_router
+from app.api.routes_incidents import router as incidents_router
 from app.api.routes_integrations_connections import router as integrations_connections_router
 from app.api.routes_kpi import router as kpi_router
-from app.api.routes_business import router as business_router
 from app.api.routes_business import router as business_router
 from app.api.routes_lineage import router as lineage_router
 from app.api.routes_results import admin_router, execute_router, results_router
 from app.api.routes_rule_execution import router as rule_execution_router
 from app.api.routes_rules import router as rules_router
+from app.api.routes_teams import router as teams_router
+from app.api.routes_users import router as admin_users_router
 from app.api.routes_workspace import router as workspace_router
 from app.api.routes_rules_dynamic_sql import router as rules_dynamic_sql_router
 from app.api.routes_schedule import router_scheduler as schedule_jobs_router
@@ -73,9 +74,23 @@ def create_app() -> FastAPI:
     app.add_middleware(ApiLoggerMiddleware)
     app.add_middleware(CorrelationIdMiddleware)
     from app.middleware.request_lineage_cache import RequestLineageCacheMiddleware
+    from starlette.middleware.base import BaseHTTPMiddleware
 
+    class _SecurityAndCacheHeadersMiddleware(BaseHTTPMiddleware):
+        async def dispatch(self, request: Request, call_next):
+            response = await call_next(request)
+            response.headers.setdefault("X-Content-Type-Options", "nosniff")
+            response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
+            response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+            response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            if request.url.path.startswith("/api/") or request.url.path in ("/health", "/ready"):
+                response.headers.setdefault("Cache-Control", "no-store")
+            return response
+
+    app.add_middleware(_SecurityAndCacheHeadersMiddleware)
     app.add_middleware(RequestLineageCacheMiddleware)
 
+    app.add_middleware(GZipMiddleware, minimum_size=1024)
     if settings.cors_allow_origins:
         app.add_middleware(
             CORSMiddleware,
@@ -131,8 +146,10 @@ def create_app() -> FastAPI:
             payload = {"error": {"message": message, "details": detail}}
         else:
             payload = {"error": {"message": str(detail)}}
+        headers = dict(exc.headers or {})
         origin = request.headers.get("origin")
-        headers = {"Access-Control-Allow-Origin": origin} if origin else {}
+        if origin:
+            headers["Access-Control-Allow-Origin"] = origin
         return JSONResponse(status_code=exc.status_code, content=payload, headers=headers)
 
     @app.exception_handler(RequestValidationError)
@@ -172,21 +189,24 @@ def create_app() -> FastAPI:
     app.include_router(catalog_router, prefix="/api")
     app.include_router(rules_router, prefix="/api")
     app.include_router(rules_dynamic_sql_router, prefix="/api")
-    app.include_router(rule_execution_router, prefix="/api")
     app.include_router(scoring_router, prefix="/api")
+    app.include_router(rule_execution_router, prefix="/api")
     app.include_router(history_router, prefix="/api")
     app.include_router(execute_router, prefix="/api")
     app.include_router(results_router, prefix="/api")
     app.include_router(admin_router, prefix="/api")
     app.include_router(ai_router, prefix="/api")
     app.include_router(actions_router, prefix="/api")
+    app.include_router(incidents_router, prefix="/api")
+    app.include_router(access_router, prefix="/api")
+    app.include_router(teams_router, prefix="/api")
+    app.include_router(admin_users_router, prefix="/api")
     app.include_router(row_anomalies_router, prefix="/api")
     app.include_router(schedule_tables_router, prefix="/api")
     app.include_router(schedule_jobs_router, prefix="/api")
     app.include_router(scheduler_trigger_router, prefix="/api")
     app.include_router(kpi_router, prefix="/api")
     app.include_router(lineage_router, prefix="/api")
-    app.include_router(business_router, prefix="/api")
     app.include_router(business_router, prefix="/api")
 
     @app.get("/health/lakebase", tags=["health"])
@@ -196,16 +216,20 @@ def create_app() -> FastAPI:
         return healthcheck()
 
     @app.get("/{full_path:path}", response_model=None)
-    def frontend_spa_fallback(full_path: str, request: Request) -> FileResponse | dict[str, str]:
+    def frontend_spa_fallback(full_path: str, request: Request) -> FileResponse | JSONResponse:
+        if full_path == "api" or full_path.startswith("api/"):
+            return JSONResponse(status_code=404, content={"error": {"message": "API endpoint not found."}})
         if frontend_index.exists():
             requested = frontend_dist / full_path
             if requested.exists() and requested.is_file():
-                return FileResponse(requested)
+                resp = FileResponse(requested)
+                if full_path.startswith("assets/"):
+                    resp.headers["Cache-Control"] = "public, max-age=31536000, immutable"
+                return resp
             accept = request.headers.get("accept", "")
             if "text/html" in accept or "*/*" in accept:
                 return FileResponse(frontend_index)
-            return {"error": {"message": "Not found."}}
-        return {"error": {"message": "Not found."}}
+        return JSONResponse(status_code=404, content={"error": {"message": "Not found."}})
 
     @app.on_event("startup")
     async def startup_event():

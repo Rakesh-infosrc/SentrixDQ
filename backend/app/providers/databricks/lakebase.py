@@ -327,10 +327,12 @@ def get_connection(
     *,
     branch: str | None = None,
     endpoint_name: str | None = None,
+    timeout: float | None = None,
 ) -> Iterator[Any]:
     """Borrow a Lakebase Postgres connection (dict_row enabled) and release cleanly."""
     pool = _pool_manager.get_pool(branch=branch, endpoint_name=endpoint_name)
-    with pool.connection() as conn:
+    conn_ctx = pool.connection(timeout=timeout) if timeout is not None else pool.connection()
+    with conn_ctx as conn:
         yield conn
 
 
@@ -352,8 +354,9 @@ def query_one(
     params: Any = None,
     *,
     branch: str | None = None,
+    timeout: float | None = None,
 ) -> dict[str, Any] | None:
-    with get_connection(branch=branch) as conn:
+    with get_connection(branch=branch, timeout=timeout) as conn:
         with conn.cursor() as cur:
             cur.execute(sql, params)
             row = cur.fetchone()
@@ -478,7 +481,11 @@ def healthcheck(*, branch: str | None = None) -> dict[str, Any]:
 
     t0 = time.perf_counter()
     try:
-        row = query_one("SELECT version() AS pg_version, current_database() AS db, NOW() AS server_time;", branch=branch)
+        row = query_one(
+            "SELECT version() AS pg_version, current_database() AS db, NOW() AS server_time;",
+            branch=branch,
+            timeout=4.0,
+        )
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return {
             "status": "ok",

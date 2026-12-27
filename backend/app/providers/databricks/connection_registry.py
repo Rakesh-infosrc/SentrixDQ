@@ -191,6 +191,14 @@ def resolve_connection_credentials(
         return normalize_databricks_payload(creds)
 
     bootstrap = normalize_databricks_payload(dict(_local_credentials(connector, connection_id) or {}))
+    if not (bootstrap.get("server_hostname") and bootstrap.get("http_path") and bootstrap.get("access_token")):
+        from app.providers.databricks.secrets_adapter import _RUNTIME_SECRETS, _load_platform_secret
+
+        platform_raw = _RUNTIME_SECRETS.get(f"{connector}:{connection_id}") or _load_platform_secret(
+            connector, connection_id
+        )
+        if platform_raw:
+            bootstrap = normalize_databricks_payload(dict(platform_raw))
     if bootstrap.get("server_hostname") and bootstrap.get("http_path") and bootstrap.get("access_token"):
         return bootstrap
 
@@ -244,7 +252,16 @@ def resolve_connection_credentials(
 
 
 def sql_client_for_connection(connection_id: str, connector: str = _CONNECTOR) -> DatabricksSqlClient:
-    creds = resolve_connection_credentials(connection_id, connector)
+    from app.services.databricks.workspace_identity import (
+        WORKSPACE_CONNECTION_ID,
+        is_workspace_identity_active,
+        resolve_sql_credentials,
+    )
+
+    if is_workspace_identity_active() and connection_id == WORKSPACE_CONNECTION_ID:
+        creds = normalize_databricks_payload(resolve_sql_credentials(prefer_user=False))
+    else:
+        creds = resolve_connection_credentials(connection_id, connector)
     return DatabricksSqlClient(
         server_hostname=str(creds["server_hostname"]),
         http_path=str(creds["http_path"]),

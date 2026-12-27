@@ -115,6 +115,19 @@ def is_table_in_connection_scope(table_fqn: str, conn: dict[str, Any]) -> bool:
     return _row_matches_connection_scope(_row_from_table_fqn(table_fqn), conn)
 
 
+def workspace_native_requires_scope(conn: dict[str, Any] | None) -> bool:
+    """True when workspace-native has scoped visibility on with no catalog/schema/table selected yet."""
+    if not conn or str(conn.get("id") or "") != "workspace-native":
+        return False
+    if not conn.get("scope_enabled", True):
+        return False
+    return not (
+        list(conn.get("allowed_databases") or [])
+        or list(conn.get("allowed_schemas") or [])
+        or list(conn.get("allowed_tables") or [])
+    )
+
+
 def filter_discovered_tables_by_connection_scope(
     tables: list[dict[str, Any]],
     conn: dict[str, Any],

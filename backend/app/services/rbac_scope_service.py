@@ -533,9 +533,14 @@ class RbacScopeService:
         schema = parts[-2] if len(parts) > 1 else None
         table = parts[-1] if len(parts) > 0 else None
 
-        def _authz_datasources() -> bool:
+        def _authz_datasources(*, granular_only: bool = False) -> bool:
+            ds_scopes = (
+                [s for s in scopes["datasources"] if ":" in str(s)]
+                if granular_only
+                else scopes["datasources"]
+            )
             return AuthzService.is_resource_allowed(
-                scopes["datasources"],
+                ds_scopes,
                 datasource,
                 connection_id=connection_id,
                 connection_name=cname,
@@ -572,8 +577,9 @@ class RbacScopeService:
                     ):
                         return True
             # Wizard / admin UI store granular paths under allowed_datasources; application
-            # inheritance may still populate allowed_tables — must union both.
-            if _authz_datasources():
+            # inheritance may still populate allowed_tables — union only granular entries so
+            # a bare platform token (e.g. "databricks") never bypasses explicit allowed_tables.
+            if _authz_datasources(granular_only=True):
                 return True
             return False
 

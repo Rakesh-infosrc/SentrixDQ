@@ -1,4 +1,4 @@
-# Data Sentinel — Databricks App runtime configuration
+# SentrixDQ — Databricks App runtime configuration
 # Synced from deployment/app.yaml by deployment/build.sh
 
 command:

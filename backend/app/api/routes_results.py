@@ -2,10 +2,11 @@ from __future__ import annotations
 
 import json
 import logging
+import threading
 from datetime import datetime, timezone
 from typing import Any
 
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from fastapi import APIRouter, Depends, HTTPException, Query, BackgroundTasks
 
@@ -21,11 +22,32 @@ from app.services.results_store import (
 from app.core.dependencies import get_current_user, require_super_admin
 from app.domain.auth_models import User
 from app.services.rbac_scope_service import RbacScopeService
+from app.services.execution.concurrency_control import ConcurrencyLimitExceeded, get_concurrency_controller
 
 
 execute_router = APIRouter(prefix="/execute", tags=["execute"])
 results_router = APIRouter(prefix="/results", tags=["results"])
 admin_router = APIRouter(prefix="/admin", tags=["admin"])
+
+_EXECUTION_JOBS_LOCK = threading.Lock()
+_EXECUTION_JOBS: dict[str, dict[str, Any]] = {}
+_MAX_EXECUTION_JOBS = 500
+
+
+def _record_execution_job(job_id: str, payload: dict[str, Any]) -> None:
+    with _EXECUTION_JOBS_LOCK:
+        _EXECUTION_JOBS[job_id] = dict(payload)
+        while len(_EXECUTION_JOBS) > _MAX_EXECUTION_JOBS:
+            oldest = next(iter(_EXECUTION_JOBS), None)
+            if oldest is None:
+                break
+            _EXECUTION_JOBS.pop(oldest, None)
+
+
+def _get_execution_job(job_id: str) -> dict[str, Any] | None:
+    with _EXECUTION_JOBS_LOCK:
+        doc = _EXECUTION_JOBS.get(job_id)
+        return dict(doc) if doc else None
 
 
 @admin_router.get("/api-calls")
@@ -62,12 +84,71 @@ def execute_table(
                 status_code=403,
                 detail=f"Access to table '{req.table_name}' is not allowed for your account.",
             )
+    if not getattr(req, "run_as", None):
+        req = req.model_copy(update={"run_as": current_user.username})
+
     try:
-        result = run_table_checks(req)
+        with get_concurrency_controller().execution_slot(req.datasource.value, req.table_name):
+            result = run_table_checks(req)
+    except ConcurrencyLimitExceeded as e:
+        raise HTTPException(
+            status_code=429,
+            detail=str(e),
+            headers={"Retry-After": str(e.retry_after_seconds)},
+        )
     except ValueError as e:
         raise HTTPException(status_code=404, detail=str(e))
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Execution failed: {e}")
+
+    passed_cnt = sum(1 for r in result.rule_results if str(r.status) in ("PASS", "RuleStatus.PASS"))
+    failed_cnt = sum(1 for r in result.rule_results if str(r.status) in ("FAIL", "RuleStatus.FAIL"))
+    error_cnt = sum(1 for r in result.rule_results if str(r.status) in ("ERROR", "RuleStatus.ERROR"))
+    skipped_cnt = sum(1 for r in result.rule_results if str(r.status) in ("SKIPPED", "RuleStatus.SKIPPED"))
+
+    _record_execution_job(
+        str(result.execution_id),
+        {
+            "job_id": str(result.execution_id),
+            "execution_id": str(result.execution_id),
+            "status": result.execution_lifecycle_state or "COMPLETED",
+            "persist_status": result.persist_status,
+            "datasource": req.datasource.value,
+            "table_name": req.table_name,
+            "connection_id": getattr(req, "connection_id", None),
+            "run_as": current_user.username,
+            "dq_score": result.table_score if result.table_score is not None else result.dq_score,
+            "total_rules": len(result.rule_results),
+            "passed_rules": passed_cnt,
+            "failed_rules": failed_cnt,
+            "error_rules": error_cnt,
+            "skipped_rules": skipped_cnt,
+            "execution_ts": result.execution_ts.isoformat(),
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+
+    try:
+        from app.services.audit_service import audit_service
+
+        audit_service.log_activity(
+            user=current_user,
+            action="TABLE_EXECUTION",
+            resource_type="DQ_TABLE_RUN",
+            resource_id=str(result.execution_id),
+            details={
+                "table": req.table_name,
+                "datasource": req.datasource.value,
+                "connection_id": getattr(req, "connection_id", None),
+                "dq_score": result.table_score if result.table_score is not None else result.dq_score,
+                "passed": passed_cnt,
+                "failed": failed_cnt,
+                "error": error_cnt,
+                "skipped": skipped_cnt,
+            },
+        )
+    except Exception:
+        pass
 
     settings = get_settings()
     if settings.dq_async_post_run:
@@ -85,6 +166,143 @@ def execute_table(
             )
 
     return result
+
+
+def _run_async_table_job(job_id: str, req: ExecutionRequest, username: str) -> None:
+    try:
+        with get_concurrency_controller().execution_slot(req.datasource.value, req.table_name):
+            result = run_table_checks(req)
+        passed_cnt = sum(1 for r in result.rule_results if str(r.status) in ("PASS", "RuleStatus.PASS"))
+        failed_cnt = sum(1 for r in result.rule_results if str(r.status) in ("FAIL", "RuleStatus.FAIL"))
+        error_cnt = sum(1 for r in result.rule_results if str(r.status) in ("ERROR", "RuleStatus.ERROR"))
+        skipped_cnt = sum(1 for r in result.rule_results if str(r.status) in ("SKIPPED", "RuleStatus.SKIPPED"))
+        _record_execution_job(
+            job_id,
+            {
+                "job_id": job_id,
+                "execution_id": str(result.execution_id),
+                "status": "COMPLETED",
+                "persist_status": result.persist_status,
+                "datasource": req.datasource.value,
+                "table_name": req.table_name,
+                "connection_id": getattr(req, "connection_id", None),
+                "run_as": username,
+                "dq_score": result.table_score if result.table_score is not None else result.dq_score,
+                "total_rules": len(result.rule_results),
+                "passed_rules": passed_cnt,
+                "failed_rules": failed_cnt,
+                "error_rules": error_cnt,
+                "skipped_rules": skipped_cnt,
+                "execution_ts": result.execution_ts.isoformat(),
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+        from app.services.post_run_queue import run_post_table_execution_tasks_sync
+
+        try:
+            run_post_table_execution_tasks_sync(req, result)
+        except Exception:
+            pass
+    except Exception as exc:
+        _record_execution_job(
+            job_id,
+            {
+                "job_id": job_id,
+                "execution_id": None,
+                "status": "FAILED",
+                "error": str(exc),
+                "datasource": req.datasource.value,
+                "table_name": req.table_name,
+                "connection_id": getattr(req, "connection_id", None),
+                "run_as": username,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            },
+        )
+
+
+@execute_router.post("/table/async")
+def execute_table_async(
+    req: ExecutionRequest,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Trigger non-blocking table DQ execution and return a pollable job_id."""
+    if not RbacScopeService.is_super_admin(current_user):
+        if not RbacScopeService.table_allowed(
+            current_user,
+            req.datasource.value,
+            getattr(req, "connection_id", None) or None,
+            None,
+            req.table_name,
+        ):
+            raise HTTPException(
+                status_code=403,
+                detail=f"Access to table '{req.table_name}' is not allowed for your account.",
+            )
+    if not getattr(req, "run_as", None):
+        req = req.model_copy(update={"run_as": current_user.username})
+    job_id = str(uuid4())
+    _record_execution_job(
+        job_id,
+        {
+            "job_id": job_id,
+            "execution_id": None,
+            "status": "QUEUED",
+            "datasource": req.datasource.value,
+            "table_name": req.table_name,
+            "connection_id": getattr(req, "connection_id", None),
+            "run_as": current_user.username,
+            "updated_at": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+    get_concurrency_controller().submit_async_execution(_run_async_table_job, job_id, req, current_user.username)
+    return _get_execution_job(job_id) or {"job_id": job_id, "status": "QUEUED"}
+
+
+@execute_router.get("/jobs/{job_id}")
+def get_execution_job_status(
+    job_id: str,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Get execution job lifecycle status (in-memory tracker with persisted run fallback)."""
+    job = _get_execution_job(job_id)
+    if job:
+        if not RbacScopeService.is_super_admin(current_user):
+            if not RbacScopeService.table_allowed(
+                current_user,
+                str(job.get("datasource") or "databricks"),
+                job.get("connection_id"),
+                None,
+                str(job.get("table_name") or ""),
+            ):
+                raise HTTPException(status_code=403, detail="Access denied to this execution job.")
+        return job
+
+    run_row, rule_rows = get_run(job_id)
+    if not run_row:
+        raise HTTPException(status_code=404, detail="Execution job not found.")
+    if not RbacScopeService.is_super_admin(current_user):
+        if not RbacScopeService.table_allowed(
+            current_user,
+            str(run_row.get("datasource") or "databricks"),
+            run_row.get("connection_id"),
+            None,
+            str(run_row.get("table_name") or ""),
+        ):
+            raise HTTPException(status_code=403, detail="Access denied to this execution job.")
+    meta = run_row.get("metadata") or {}
+    return {
+        "job_id": str(run_row["execution_id"]),
+        "execution_id": str(run_row["execution_id"]),
+        "status": meta.get("execution_lifecycle_state") or "COMPLETED",
+        "persist_status": meta.get("persist_status") or "completed",
+        "datasource": run_row.get("datasource"),
+        "table_name": run_row.get("table_name"),
+        "connection_id": run_row.get("connection_id"),
+        "dq_score": run_row.get("dq_score"),
+        "total_rules": len(rule_rows),
+        "execution_ts": run_row.get("ts").isoformat() if hasattr(run_row.get("ts"), "isoformat") else run_row.get("ts"),
+    }
 
 
 @results_router.get("/table")
@@ -138,6 +356,15 @@ def results_run(execution_id: str, current_user: User = Depends(get_current_user
     run_row, rule_rows = get_run(execution_id)
     if not run_row:
         raise HTTPException(status_code=404, detail="Run not found.")
+    if not RbacScopeService.is_super_admin(current_user):
+        if not RbacScopeService.table_allowed(
+            current_user,
+            str(run_row.get("datasource") or "databricks"),
+            run_row.get("connection_id"),
+            None,
+            str(run_row.get("table_name") or ""),
+        ):
+            raise HTTPException(status_code=403, detail="Access denied to this execution run.")
     # Return a TableRunResult-compatible payload as `result`, plus datasource metadata.
     def _norm_status(s: str) -> str:
         if s and s.startswith("RuleStatus."):
@@ -192,6 +419,7 @@ def results_latest_failures(
 
     # Case 1: Specific table failures
     if datasource and table_name:
+        RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
         if settings.enable_s3_history:
             runs = get_results_store().read_last_n_days(env, datasource, table_name, days=7)
             latest = runs[0] if runs else None
@@ -255,7 +483,20 @@ def results_latest_failures(
         from app.services.config_store import enrich_rule_severities
         items = get_latest_failures(limit=limit, connection_id=connection_id)
         if items:
-            return {"limit": limit, "items": enrich_rule_severities(items)}
+            enriched = enrich_rule_severities(items)
+            if not RbacScopeService.is_super_admin(current_user):
+                enriched = [
+                    it
+                    for it in enriched
+                    if RbacScopeService.table_allowed(
+                        current_user,
+                        str(it.get("datasource") or "databricks"),
+                        it.get("connection_id"),
+                        None,
+                        str(it.get("table_name") or ""),
+                    )
+                ]
+            return {"limit": limit, "items": enriched}
     except Exception:
         pass
 
@@ -413,5 +654,54 @@ def admin_diagnostics(_admin: User = Depends(require_super_admin)) -> dict[str, 
         report["metadata_cache"] = get_metadata_cache_service().diagnostics_payload()
     except Exception as exc:
         report["metadata_cache"] = {"error": str(exc)}
+    report["concurrency"] = get_concurrency_controller().stats()
     return report
+
+
+@admin_router.get("/ops/status")
+def admin_ops_status(_admin: User = Depends(require_super_admin)) -> dict[str, Any]:
+    """Operational telemetry: cache hit ratios, execution concurrency slots, and Lakebase status."""
+    from app.providers.databricks.lakebase import healthcheck as lakebase_healthcheck
+    from app.services.cache.metadata import get_metadata_cache_service
+
+    settings = get_settings()
+    return {
+        "environment": settings.environment.value,
+        "platform": settings.platform,
+        "metadata_cache": get_metadata_cache_service().diagnostics_payload(),
+        "concurrency": get_concurrency_controller().stats(),
+        "lakebase": lakebase_healthcheck(),
+    }
+
+
+@admin_router.post("/cache/invalidate")
+def admin_cache_invalidate(
+    prefix: str | None = Query(None, description="Optional cache key prefix; omit to clear all entries."),
+    admin: User = Depends(require_super_admin),
+) -> dict[str, Any]:
+    """Clear all or prefix-matched metadata cache entries (Super Admin only)."""
+    from app.services.audit_service import audit_service
+    from app.services.cache.metadata import get_metadata_cache_service
+
+    cache = get_metadata_cache_service()
+    if prefix and prefix.strip():
+        removed = cache.invalidate_prefix(prefix.strip())
+        mode = f"prefix:{prefix.strip()}"
+    else:
+        removed = cache.clear_all()
+        mode = "all"
+
+    audit_service.log_activity(
+        user=admin,
+        action="CACHE_INVALIDATE",
+        resource_type="METADATA_CACHE",
+        resource_id=mode,
+        details={"entries_removed": removed},
+    )
+    return {
+        "status": "ok",
+        "mode": mode,
+        "entries_removed": removed,
+        "metadata_cache": cache.diagnostics_payload(),
+    }
 

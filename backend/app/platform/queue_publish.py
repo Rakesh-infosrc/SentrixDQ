@@ -13,10 +13,25 @@ from typing import Any
 from app.core.config import get_settings
 from app.core.container import get_platform_container
 from app.platform.queue_config import is_queue_publish_configured, resolve_publish_target
-from app.services.freshness.refresh_priority_pubsub import refresh_priority_pubsub_attributes
 from app.telemetry.tracing import merge_pubsub_trace_attributes
 
 logger = logging.getLogger(__name__)
+
+
+def _refresh_priority_pubsub_attributes(
+    *,
+    refresh_priority_enqueue: bool = False,
+    reason: str = "",
+    priority: int | None = None,
+) -> dict[str, str]:
+    attrs: dict[str, str] = {}
+    if reason:
+        attrs["refresh_reason"] = str(reason)
+    if priority is not None:
+        attrs["refresh_priority"] = str(priority)
+    elif refresh_priority_enqueue:
+        attrs["refresh_priority"] = "normal"
+    return attrs
 
 
 def publish_refresh_message(
@@ -47,7 +62,7 @@ def publish_refresh_message(
     merged.update(merge_pubsub_trace_attributes())
     ap = get_settings()
     merged.update(
-        refresh_priority_pubsub_attributes(
+        _refresh_priority_pubsub_attributes(
             refresh_priority_enqueue=ap.refresh_priority_enqueue,
             reason=reason,
             priority=priority,

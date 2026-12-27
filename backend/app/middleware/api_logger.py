@@ -82,6 +82,27 @@ def get_recent_api_calls(limit: int = 100) -> list[dict]:
     ]
 
 
+_SENSITIVE_QUERY_KEYS = frozenset(
+    {"token", "access_token", "secret", "password", "api_key", "routing_key", "authorization", "key"}
+)
+
+
+def _redact_query_params(query_params: Any) -> str:
+    if not query_params:
+        return ""
+    try:
+        items = query_params.multi_items() if hasattr(query_params, "multi_items") else []
+        if items:
+            cleaned = [
+                f"{k}={'***' if str(k).lower() in _SENSITIVE_QUERY_KEYS else v}"
+                for k, v in items
+            ]
+            return "&".join(cleaned)
+    except Exception:
+        pass
+    return str(query_params)
+
+
 class ApiLoggerMiddleware(BaseHTTPMiddleware):
     """Middleware to log API request/response details."""
 
@@ -92,7 +113,7 @@ class ApiLoggerMiddleware(BaseHTTPMiddleware):
         try:
             method = request.method
             path = request.url.path
-            query_params = str(request.query_params) if request.query_params else ""
+            query_params = _redact_query_params(request.query_params)
             client_ip = request.client.host if request.client else "unknown"
             timestamp = datetime.now(timezone.utc).isoformat()
         except (KeyboardInterrupt, SystemExit, asyncio.CancelledError):

@@ -464,16 +464,38 @@ def synthesize_rules_from_prompt(
 
     lower_text = text.lower()
     col_lookup = {c.lower(): c for c in columns}
-    # Split into clauses on '.', ';', '\n', or ' and ' when followed by another column/keyword
-    clauses = [c.strip() for c in re.split(r"[\n;]+|(?<=\.)\s+", text) if c.strip()]
-    if not clauses:
-        clauses = [text]
+    # Split into clauses on '.', ';', '\n', or ' and ' when it joins distinct rules
+    raw_clauses = [c.strip() for c in re.split(r"[\n;]+|(?<=\.)\s+", text) if c.strip()]
+    clauses: list[str] = []
+    for rc in raw_clauses or [text]:
+        parts = [p.strip() for p in re.split(r"\s+and\s+(?=(?:ensure|check|verify|require|[a-z0-9_]+\s+(?:not null|never null|positive|unique)))", rc, flags=re.I) if p.strip()]
+        clauses.extend(parts or [rc])
 
     rules: list[dict[str, Any]] = []
 
+    _ALIAS_MAP = {
+        "amount": ("amount", "fee", "price", "cost", "total", "balance", "revenue"),
+        "price": ("price", "fee", "amount", "cost"),
+        "cost": ("cost", "fee", "amount", "price"),
+        "id": ("_id", "id"),
+        "customer": ("customer", "subscriber", "user", "client", "account"),
+        "email": ("email", "mail"),
+        "status": ("status", "state"),
+    }
+
     def _matched_cols(clause_low: str) -> list[str]:
         found = [orig for low, orig in col_lookup.items() if re.search(rf"\b{re.escape(low)}\b", clause_low)]
-        return found
+        if found:
+            return found
+        # Fuzzy suffix/alias column match (handles snake_case terms like customer_id -> subscriber_id)
+        tokens = set(re.split(r"[^a-z0-9]+", clause_low)) - {""}
+        fuzzy: list[str] = []
+        for tok, suffixes in _ALIAS_MAP.items():
+            if tok in tokens:
+                for low, orig in col_lookup.items():
+                    if any(s in low for s in suffixes) and orig not in fuzzy:
+                        fuzzy.append(orig)
+        return fuzzy
 
     for clause in clauses:
         cl = clause.lower()
@@ -624,7 +646,7 @@ def synthesize_rules_from_prompt(
                 )
             )
 
-        # Numeric range ("between X and Y") when not already handled as array
+        # Numeric range ("between X and Y") or positivity checks when not handled as array
         rng_m = re.search(r"\bbetween\s+(-?\d+(?:\.\d+)?)\s+(?:and|to)\s+(-?\d+(?:\.\d+)?)", cl)
         if rng_m and not arr_match and cols:
             rules.append(
@@ -640,6 +662,20 @@ def synthesize_rules_from_prompt(
                     severity="MEDIUM",
                     metric_group="numeric_distribution",
                     rule_name=f"{cols[0]} Between [{rng_m.group(1)}, {rng_m.group(2)}]",
+                    rule_source="ai",
+                )
+            )
+        elif any(k in cl for k in ("positive", "non-negative", "non negative", "> 0", ">= 0", "greater than zero")) and cols:
+            min_val = 0.0 if any(k in cl for k in ("non-negative", "non negative", ">= 0")) else 0.01
+            rules.append(
+                _rule_dict(
+                    expectation_type="expect_column_values_to_be_between",
+                    column=cols[0],
+                    parameters={"column": cols[0], "min_value": min_val, "max_value": 1_000_000_000},
+                    reason=f"NLP intent: '{clause}'",
+                    severity="HIGH",
+                    metric_group="numeric_distribution",
+                    rule_name=f"{cols[0]} Positive Check",
                     rule_source="ai",
                 )
             )

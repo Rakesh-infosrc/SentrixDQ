@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict
 
 from app.core.dependencies import get_current_user
 from app.domain.auth_models import User
+from app.services.rbac_scope_service import RbacScopeService
 from app.services.row_anomaly_service import detect_table_row_anomalies
 
 router = APIRouter(tags=["row-anomalies"])
@@ -32,6 +33,7 @@ def run_row_anomaly_detection(
     current_user: User = Depends(get_current_user),
 ) -> dict[str, Any]:
     """Detect grouped and temporal multivariate anomalies on a table sample."""
+    RbacScopeService.require_table_access(current_user, datasource, table_name, body.connection_id)
     try:
         return detect_table_row_anomalies(
             datasource=datasource,

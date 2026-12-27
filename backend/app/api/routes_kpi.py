@@ -34,6 +34,22 @@ def _resolve_kpi_lineage_connection(
         return datasource, connection_id, None
 
     creds = get_secret_store().load_secret(datasource, connection_id)
+    if not creds and ds == "databricks":
+        try:
+            from app.services.databricks.workspace_identity import (
+                WORKSPACE_CONNECTION_ID,
+                is_workspace_identity_active,
+                resolve_sql_credentials,
+            )
+
+            if connection_id == WORKSPACE_CONNECTION_ID or is_workspace_identity_active():
+                creds = resolve_sql_credentials(prefer_user=True)
+                return datasource, connection_id, {
+                    "source": "workspace_identity",
+                    "has_http_path": bool(creds.get("http_path")),
+                }
+        except Exception as exc:
+            logger.debug("Workspace identity KPI lineage resolution failed: %s", exc)
     if not creds:
         raise HTTPException(status_code=400, detail="Credentials missing for connection.")
 
@@ -80,6 +96,7 @@ def get_lineage_graph(
     cname = (conn.get("connection_name") or "").strip() or None
     if not RbacScopeService.connection_allowed(current_user, datasource, connection_id, cname):
         raise HTTPException(status_code=403, detail="Access denied for this connection.")
+    RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
 
     exec_ds, exec_cid, lineage_conn_meta = _resolve_kpi_lineage_connection(datasource, connection_id)
     if lineage_conn_meta and lineage_conn_meta.get("source") == "unavailable":
@@ -162,6 +179,7 @@ async def list_kpi_dashboards(
     cname = (conn.get("connection_name") or "").strip() or None
     if not RbacScopeService.connection_allowed(current_user, datasource, connection_id, cname):
         raise HTTPException(status_code=403, detail="Access denied for this connection.")
+    RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
 
     creds = get_secret_store().load_secret(datasource, connection_id)
     if not creds:
@@ -664,6 +682,7 @@ def get_lineage_connection(
     cname = (conn.get("connection_name") or "").strip() or None
     if not RbacScopeService.connection_allowed(current_user, datasource, connection_id, cname):
         raise HTTPException(status_code=403, detail="Access denied for this connection.")
+    RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
 
     exec_ds, exec_cid, meta = _resolve_kpi_lineage_connection(datasource, connection_id)
     out: dict[str, Any] = {
@@ -695,6 +714,7 @@ async def get_table_lineage(
     """
     from app.core.config import get_settings
 
+    RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
     exec_ds, exec_cid, lineage_conn_meta = _resolve_kpi_lineage_connection(datasource, connection_id)
     if lineage_conn_meta and lineage_conn_meta.get("source") == "unavailable":
         return {

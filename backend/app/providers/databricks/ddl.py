@@ -736,6 +736,7 @@ ARTIFACT_VOLUMES = (
 PRODUCT_SCHEMAS = (
     "control",
     "config",
+    "catalog",
     "results",
     "snapshots",
     "artifacts",
@@ -747,7 +748,10 @@ PRODUCT_TABLE_KEYS: frozenset[tuple[str, str]] = frozenset(
         ("control", "connections"),
         ("control", "connection_secrets"),
         ("control", "connection_scopes"),
-        # Asset Catalog + scheduling
+        ("control", "granted_scopes"),
+        # Asset Catalog + discovery + scheduling
+        ("catalog", "assets"),
+        ("catalog", "discovery_runs"),
         ("config", "table_configs"),
         ("config", "rules"),
         ("config", "schedules"),
@@ -785,11 +789,13 @@ _TABLE_ENSURED: set[tuple[str, str, str]] = set()
 _SCHEMA_DDL_ENSURED: set[tuple[str, str]] = set()
 
 
-def mark_catalog_ddl_ensured(catalog: str) -> None:
+def mark_catalog_ddl_ensured(catalog: str, *, product_only: bool = False) -> None:
     """Record that provision (or bulk ensure) already created schemas/tables for this catalog."""
-    for schema in SCHEMAS:
+    schemas = PRODUCT_SCHEMAS if product_only else SCHEMAS
+    specs = product_table_specs() if product_only else TABLE_SPECS
+    for schema in schemas:
         _SCHEMA_DDL_ENSURED.add((catalog, schema))
-    for spec in TABLE_SPECS:
+    for spec in specs:
         _TABLE_ENSURED.add((catalog, spec.schema, spec.name))
 
 
@@ -814,6 +820,10 @@ def ensure_table(
         return
     schema_key = (catalog, schema)
     if schema_key not in _SCHEMA_DDL_ENSURED:
+        try:
+            client.execute(create_catalog_statement(catalog))
+        except Exception:
+            pass
         client.execute(create_schema_statement(catalog, schema))
         _SCHEMA_DDL_ENSURED.add(schema_key)
     client.execute(spec.create_statement(catalog))

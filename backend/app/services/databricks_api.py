@@ -149,11 +149,183 @@ def _fetch_tables_for_schema(
                 "schema": schema_name,
                 "name": table_name,
                 "catalog": catalog_name,
+                "table_type": str(table_info.get("table_type") or "TABLE"),
+                "owner": table_info.get("owner"),
             })
     except Exception as e:
         logger.warning(f"Failed to fetch tables for {catalog_name}.{schema_name}: {e}")
 
     return tables
+
+
+def _safe_sql_ident(name: str) -> str:
+    """Safely backtick-quote a Databricks identifier."""
+    return "`" + str(name).replace("`", "``") + "`"
+
+
+def _token_cache_scope(token: str) -> str:
+    """Return a short per-user/token cache discriminator so OBO users stay isolated."""
+    import base64
+    import hashlib
+    import json
+
+    parts = token.split(".")
+    if len(parts) == 3:
+        try:
+            padded = parts[1] + "=" * (-len(parts[1]) % 4)
+            claims = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+            ident = (
+                claims.get("sub")
+                or claims.get("preferred_username")
+                or claims.get("email")
+                or claims.get("azp")
+            )
+            if ident:
+                return hashlib.sha256(str(ident).encode("utf-8")).hexdigest()[:12]
+        except Exception:
+            pass
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()[:12]
+
+
+def _discover_unity_catalog_via_sql(
+    creds: dict[str, Any],
+    schema: str | None = None,
+    catalog: str | None = None,
+) -> list[dict[str, Any]]:
+    """SQL fallback for Unity Catalog discovery when REST API lacks scope (e.g. OBO sql token)."""
+    from app.services.integrations.databricks import normalize_databricks_payload
+
+    try:
+        from databricks import sql  # type: ignore
+    except ImportError:
+        return []
+
+    p = normalize_databricks_payload(creds)
+    if not all(p.get(k) for k in ("server_hostname", "http_path", "access_token")):
+        return []
+
+    catalog_filter = catalog
+    schema_filter = schema
+    if schema and "." in schema:
+        parts = schema.split(".", 1)
+        catalog_filter = catalog_filter or parts[0]
+        schema_filter = parts[1] if len(parts) > 1 else None
+
+    tables: list[dict[str, Any]] = []
+    try:
+        with sql.connect(
+            server_hostname=p["server_hostname"],
+            http_path=p["http_path"],
+            access_token=p["access_token"],
+        ) as conn:
+            with conn.cursor() as cur:
+                if catalog_filter and schema_filter:
+                    escaped_schema = str(schema_filter).replace("'", "''").lower()
+                    try:
+                        cur.execute(
+                            f"""
+                            SELECT table_catalog, table_schema, table_name, table_type
+                            FROM {_safe_sql_ident(catalog_filter)}.information_schema.tables
+                            WHERE LOWER(table_schema) = '{escaped_schema}'
+                            ORDER BY table_name
+                            """
+                        )
+                        for row in cur.fetchall():
+                            cat = (
+                                str(row[0] or catalog_filter).strip()
+                                if len(row) > 0
+                                else catalog_filter
+                            )
+                            sch = (
+                                str(row[1] or schema_filter).strip()
+                                if len(row) > 1
+                                else schema_filter
+                            )
+                            tname = str(row[2] or "").strip() if len(row) > 2 else ""
+                            ttype = (
+                                str(row[3] or "TABLE").strip()
+                                if len(row) > 3
+                                else "TABLE"
+                            )
+                            if sch and tname:
+                                tables.append(
+                                    {
+                                        "table_name": f"{cat}.{sch}.{tname}",
+                                        "schema": sch,
+                                        "name": tname,
+                                        "catalog": cat,
+                                        "table_type": ttype,
+                                    }
+                                )
+                        return tables
+                    except Exception as exc:
+                        logger.debug(
+                            "UC information_schema SQL fallback failed for %s.%s: %s",
+                            catalog_filter,
+                            schema_filter,
+                            exc,
+                        )
+                    cur.execute(
+                        f"SHOW TABLES IN {_safe_sql_ident(catalog_filter)}.{_safe_sql_ident(schema_filter)}"
+                    )
+                    rows = cur.fetchall()
+                    cols = [str(c[0]).lower() for c in (cur.description or [])]
+                    name_idx = cols.index("tablename") if "tablename" in cols else (1 if len(cols) > 1 else 0)
+                    temp_idx = cols.index("istemporary") if "istemporary" in cols else None
+                    for row in rows:
+                        if temp_idx is not None and len(row) > temp_idx and bool(row[temp_idx]):
+                            continue
+                        tname = str(row[name_idx] or "").strip() if len(row) > name_idx else ""
+                        if not tname:
+                            continue
+                        tables.append(
+                            {
+                                "table_name": f"{catalog_filter}.{schema_filter}.{tname}",
+                                "schema": schema_filter,
+                                "name": tname,
+                                "catalog": catalog_filter,
+                            }
+                        )
+                    return tables
+
+                if catalog_filter:
+                    try:
+                        cur.execute(
+                            f"""
+                            SELECT table_catalog, table_schema, table_name, table_type
+                            FROM {_safe_sql_ident(catalog_filter)}.information_schema.tables
+                            WHERE table_schema != 'information_schema'
+                            ORDER BY table_schema, table_name
+                            """
+                        )
+                        for row in cur.fetchall():
+                            cat = str(row[0] or catalog_filter).strip()
+                            sch = str(row[1] or "").strip()
+                            tname = str(row[2] or "").strip()
+                            ttype = str(row[3] or "TABLE").strip() if len(row) > 3 else "TABLE"
+                            if sch and tname:
+                                tables.append(
+                                    {
+                                        "table_name": f"{cat}.{sch}.{tname}",
+                                        "schema": sch,
+                                        "name": tname,
+                                        "catalog": cat,
+                                        "table_type": ttype,
+                                    }
+                                )
+                        return tables
+                    except Exception as exc:
+                        logger.debug(
+                            "UC information_schema SQL fallback failed for %s: %s",
+                            catalog_filter,
+                            exc,
+                        )
+                        return []
+    except Exception as exc:
+        logger.warning("Unity Catalog SQL discovery failed: %s", exc)
+        return []
+
+    return _discover_hive_metastore_via_sql(creds, schema)
 
 
 def discover_tables_via_api(creds: dict[str, Any], schema: str | None = None, catalog: str | None = None) -> list[dict[str, Any]]:
@@ -180,7 +352,8 @@ def discover_tables_via_api(creds: dict[str, Any], schema: str | None = None, ca
     headers = {"Authorization": f"Bearer {token}"}
     
     # Check cache first
-    cache_key = f"{base_url}:{schema or 'all'}:{catalog or 'all'}"
+    token_scope = _token_cache_scope(str(token))
+    cache_key = f"{base_url}:{token_scope}:{schema or 'all'}:{catalog or 'all'}"
     cached = _get_cached_tables(cache_key)
     if cached is not None:
         logger.debug(f"Returning cached tables for {cache_key}")
@@ -298,16 +471,15 @@ def discover_tables_via_api(creds: dict[str, Any], schema: str | None = None, ca
                         except Exception:
                             pass  # Ignore errors during shutdown
         else:
-            # Unity Catalog API not available or returned error
+            # Unity Catalog API not available or returned error (e.g. OBO sql-only token)
             logger.warning(f"Unity Catalog API returned status {catalogs_resp.status_code}: {catalogs_resp.text[:200]}")
-            # Fallback to SQL-based discovery
-            hive_tables = _discover_hive_metastore_via_sql(creds, schema)
-            logger.info(f"Fallback to SQL discovered {len(hive_tables)} table(s)")
-            if hive_tables:
-                tables.extend(hive_tables)
+            sql_tables = _discover_unity_catalog_via_sql(creds, schema=schema, catalog=catalog)
+            logger.info(f"Fallback to SQL discovered {len(sql_tables)} table(s)")
+            if sql_tables:
+                tables.extend(sql_tables)
         
-        # If no Unity Catalog tables found and SQL fallback didn't work, try Hive Metastore again
-        if not tables:
+        # If no Unity Catalog tables found and unscoped, try Hive Metastore fallback
+        if not tables and not catalog:
             logger.info("No tables found via Unity Catalog, trying Hive Metastore via SQL as final fallback")
             hive_tables = _discover_hive_metastore_via_sql(creds, schema)
             tables.extend(hive_tables)
@@ -321,10 +493,9 @@ def discover_tables_via_api(creds: dict[str, Any], schema: str | None = None, ca
         
     except requests.exceptions.RequestException as e:
         logger.warning(f"Databricks REST API request failed: {e}")
-        # Fallback to SQL-based discovery
-        hive_tables = _discover_hive_metastore_via_sql(creds, schema)
-        logger.info(f"Fallback to SQL discovered {len(hive_tables)} table(s)")
-        return hive_tables
+        sql_tables = _discover_unity_catalog_via_sql(creds, schema=schema, catalog=catalog)
+        logger.info(f"Fallback to SQL discovered {len(sql_tables)} table(s)")
+        return sql_tables
     except Exception as e:
         logger.error(f"Unexpected error discovering Databricks tables: {e}", exc_info=True)
         return []

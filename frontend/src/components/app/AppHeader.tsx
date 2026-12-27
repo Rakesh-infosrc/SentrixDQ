@@ -6,7 +6,7 @@ import { Checkbox } from "@/components/ui/checkbox";
 import { Input } from "@/components/ui/input";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { cn } from "@/lib/utils";
-import { Database, ChevronDown, RefreshCcw, Bell, LayoutGrid, Settings, LogOut } from "lucide-react";
+import { Database, ChevronDown, RefreshCcw, Bell, LayoutGrid, Settings, ShieldCheck, LogOut } from "lucide-react";
 import * as React from "react";
 import { useLocation, Link } from "react-router-dom";
 import { useAuth } from "@/contexts/AuthContext";
@@ -28,13 +28,20 @@ import { BellMicroIcon, RefreshMicroIcon } from "@/components/icons/CustomIcons"
 import { useQuery } from "@tanstack/react-query";
 import { apiGet } from "@/lib/api";
 
+const WorkspaceProfileDialog = React.lazy(() =>
+  import("@/components/app/ProfileDialogs").then((m) => ({ default: m.WorkspaceProfileDialog })),
+);
+const PersonalSettingsDialog = React.lazy(() =>
+  import("@/components/app/ProfileDialogs").then((m) => ({ default: m.PersonalSettingsDialog })),
+);
+
 export function AppHeader({ className }: { className?: string }) {
   const location = useLocation();
   const { user, logout, isSuperAdmin, isWorkspaceNative } = useAuth();
   const ctx = useConnectionContext();
   
   // Safety checks for context
-  const connections = ctx?.connections || [];
+  const connections = React.useMemo(() => ctx?.connections || [], [ctx?.connections]);
   const activeConnectionId = ctx?.activeConnectionId || {};
   const toggleConnectionId = ctx?.toggleConnectionId || (() => {});
   const isLoading = ctx?.isLoading || false;
@@ -42,6 +49,8 @@ export function AppHeader({ className }: { className?: string }) {
 
   const currentPath = location.pathname;
   const [connSearch, setConnSearch] = React.useState("");
+  const [profileOpen, setProfileOpen] = React.useState(false);
+  const [settingsOpen, setSettingsOpen] = React.useState(false);
 
   const selectedTable = ctx?.selectedTable ?? null;
   const setSelectedTable = ctx?.setSelectedTable ?? (() => {});
@@ -104,10 +113,12 @@ export function AppHeader({ className }: { className?: string }) {
         return "Asset Catalog";
       case "/alerts":
         return "Alerts & Quality Gates";
+      case "/governance":
+        return "Governance, RBAC & Audit";
       case "/integrations":
         return "Integrations";
       default:
-        return "Data Sentinel";
+        return "SentrixDQ";
     }
   };
 
@@ -282,22 +293,53 @@ export function AppHeader({ className }: { className?: string }) {
               </>
             ) : null}
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="gap-2 focus:bg-slate-50">
-              <LayoutGrid className="h-3.5 w-3.5" />
+            <DropdownMenuItem
+              className="gap-2 cursor-pointer focus:bg-slate-50"
+              asChild
+            >
+              <Link to="/governance" className="flex w-full items-center gap-2">
+                <ShieldCheck className="h-3.5 w-3.5 text-emerald-600" />
+                <span>Governance &amp; RBAC</span>
+              </Link>
+            </DropdownMenuItem>
+            <DropdownMenuItem
+              className="gap-2 cursor-pointer focus:bg-slate-50"
+              onSelect={() => setProfileOpen(true)}
+            >
+              <LayoutGrid className="h-3.5 w-3.5 text-sky-600" />
               <span>Workspace Profile</span>
             </DropdownMenuItem>
-            <DropdownMenuItem className="gap-2 focus:bg-slate-50">
-              <Settings className="h-3.5 w-3.5" />
+            <DropdownMenuItem
+              className="gap-2 cursor-pointer focus:bg-slate-50"
+              onSelect={() => setSettingsOpen(true)}
+            >
+              <Settings className="h-3.5 w-3.5 text-indigo-600" />
               <span>Personal Settings</span>
             </DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-red-600 gap-2 focus:bg-red-50 focus:text-red-600" onClick={logout}>
+            <DropdownMenuItem
+              className="text-red-600 gap-2 cursor-pointer focus:bg-red-50 focus:text-red-600"
+              onSelect={() => {
+                void logout();
+              }}
+            >
               <LogOut className="h-3.5 w-3.5" />
               <span>Logout Session</span>
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div>
+
+      {(profileOpen || settingsOpen) && (
+        <React.Suspense fallback={null}>
+          {profileOpen && (
+            <WorkspaceProfileDialog open={profileOpen} onOpenChange={setProfileOpen} />
+          )}
+          {settingsOpen && (
+            <PersonalSettingsDialog open={settingsOpen} onOpenChange={setSettingsOpen} />
+          )}
+        </React.Suspense>
+      )}
     </header>
   );
 }

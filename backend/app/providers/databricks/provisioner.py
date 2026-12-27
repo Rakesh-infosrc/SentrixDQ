@@ -14,7 +14,7 @@ from app.providers.databricks.ddl import (
     create_volume_statement,
     product_table_specs,
 )
-from app.providers.databricks.sql_client import DatabricksSqlClient
+from app.providers.databricks.sql_client import DatabricksSqlClient, quote_identifier
 
 logger = logging.getLogger(__name__)
 
@@ -66,6 +66,20 @@ class DatabricksProvisioner:
     def validate_workspace_access(self) -> bool:
         return self.client.ping()
 
+    def _catalog_exists(self, cur: object, catalog: str) -> bool:
+        safe_like = catalog.replace("'", "''")
+        try:
+            cur.execute(f"SHOW CATALOGS LIKE '{safe_like}'")  # type: ignore[attr-defined]
+            if cur.fetchall():  # type: ignore[attr-defined]
+                return True
+        except Exception:
+            pass
+        try:
+            cur.execute(f"USE CATALOG {quote_identifier(catalog)}")  # type: ignore[attr-defined]
+            return True
+        except Exception:
+            return False
+
     def provision_catalog(
         self,
         catalog: str,
@@ -73,20 +87,28 @@ class DatabricksProvisioner:
         managed_location: str | None = None,
     ) -> ProvisioningResult:
         specs = product_table_specs()
-        statements: list[str] = [create_catalog_statement(catalog, managed_location)]
-        statements.extend(create_schema_statement(catalog, schema) for schema in PRODUCT_SCHEMAS)
-        statements.extend(spec.create_statement(catalog) for spec in specs)
-        statements.extend(
+        post_catalog_statements: list[str] = []
+        post_catalog_statements.extend(
+            create_schema_statement(catalog, schema) for schema in PRODUCT_SCHEMAS
+        )
+        post_catalog_statements.extend(spec.create_statement(catalog) for spec in specs)
+        post_catalog_statements.extend(
             create_volume_statement(catalog, "artifacts", volume)
             for volume in PRODUCT_VOLUMES
         )
-        # Single warehouse session — avoids 20+ connect/disconnect cycles (major latency win).
-        self.client.execute_many(statements)
+        # Single warehouse session — skips CREATE CATALOG when pre-created catalog already exists
+        # so least-privilege principals do not require Metastore CREATE CATALOG.
+        with self.client.connect() as conn:
+            with conn.cursor() as cur:
+                if not self._catalog_exists(cur, catalog):
+                    cur.execute(create_catalog_statement(catalog, managed_location))
+                for statement in post_catalog_statements:
+                    cur.execute(statement)
         from app.providers.databricks.control_plane_store import mark_control_config_schema_ensured
         from app.providers.databricks.ddl import mark_catalog_ddl_ensured
 
         mark_control_config_schema_ensured(catalog)
-        mark_catalog_ddl_ensured(catalog)
+        mark_catalog_ddl_ensured(catalog, product_only=True)
         logger.info(
             "[databricks-provisioner] provisioned catalog=%s managed_location=%s tables=%d",
             catalog,

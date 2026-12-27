@@ -548,8 +548,10 @@ def build_governance_hub_payload(
 
     def _asset_has_rules_or_activity(a: dict[str, Any]) -> bool:
         rules_total = a.get("rules_total")
-        if rules_total is not None:
-            return int(rules_total) > 0
+        if rules_total is not None and int(rules_total) > 0:
+            return True
+        if a.get("latest_execution_id") or a.get("latest_ts"):
+            return True
         if effective_fail_count_24h(a, window_minutes=window_mins) > 0:
             return True
         return int(a.get("fail_count_24h") or 0) > 0 or bool(a.get("has_active_incident"))
@@ -559,6 +561,9 @@ def build_governance_hub_payload(
     inventory_total = len(all_summaries)
     inventory_monitored = len(
         [s for s in all_summaries if str(s.get("status") or "").upper() != "NOT_MONITORED"]
+    )
+    failure_tables_count = sum(
+        1 for a in governance_assets if is_failure_table(a, failure_window_minutes=window_mins)
     )
 
     if mode == "monitored":
@@ -589,7 +594,7 @@ def build_governance_hub_payload(
             ),
             "total_tables": inventory_total,
             "monitored_tables": inventory_monitored,
-            "failure_tables": len(governance_assets) if mode == "monitored" else inventory_monitored,
+            "failure_tables": len(governance_assets) if mode == "monitored" else failure_tables_count,
         },
         "scope": {"applied_connection_ids": active_ids},
         "_build_meta": {

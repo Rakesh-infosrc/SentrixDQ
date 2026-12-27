@@ -28,6 +28,7 @@ from app.services.table_metadata_service import (
 
 from app.core.dependencies import get_current_user
 from app.domain.auth_models import User
+from app.services.rbac_scope_service import RbacScopeService
 from app.services.platform.ai_feedback_store import store_copilot_feedback
 from datetime import datetime, timezone
 
@@ -100,6 +101,7 @@ async def generate_rules(
     table_name_clean = (table_name or "").strip()
     if not table_name_clean:
         raise HTTPException(status_code=400, detail="table_name is required.")
+    RbacScopeService.require_table_access(current_user, datasource, table_name_clean, connection_id)
 
     client_columns = parse_table_columns_json(table_columns)
     resolved_columns, column_err = get_table_column_names_for_user(
@@ -200,6 +202,7 @@ def profile_live_table_endpoint(
     sample_limit = int(payload.get("sample_limit") or 5000)
     if not table_name:
         raise HTTPException(status_code=400, detail="table_name is required.")
+    RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
 
     try:
         raw_rules, summary = run_live_warehouse_profile(
@@ -241,6 +244,7 @@ def generate_rules_from_prompt_endpoint(
     client_columns = payload.get("columns") or []
     if not prompt or not table_name:
         raise HTTPException(status_code=400, detail="prompt and table_name are required.")
+    RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
 
     resolved_columns, col_err = get_table_column_names_for_user(
         datasource=datasource,
@@ -290,3 +294,99 @@ def import_odcs_contract_endpoint(
         "suggested_rules": validated_rules,
         "validation_rejections": rejections[:20],
     }
+
+
+@router.get("/insights/{datasource}/{table_name:path}")
+def get_advanced_table_insights_endpoint(
+    datasource: str,
+    table_name: str,
+    connection_id: str | None = None,
+    max_age_hours: float | None = None,
+    timestamp_column: str | None = None,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Return Phase 8 advanced DQ insights: freshness, schema drift, trends, lineage & recommendations."""
+    from app.services.advanced_dq_insights import get_table_advanced_insights
+
+    RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
+    try:
+        return get_table_advanced_insights(
+            datasource=datasource,
+            table_name=table_name,
+            connection_id=connection_id,
+            max_age_hours=max_age_hours,
+            timestamp_column=timestamp_column,
+        )
+    except HTTPException:
+        raise
+    except Exception as exc:
+        logger.warning("Advanced insights failed for %s/%s: %s", datasource, table_name, exc)
+        raise HTTPException(status_code=500, detail=f"Failed to compute advanced insights: {exc}")
+
+
+@router.post("/freshness/{datasource}/{table_name:path}")
+def check_or_save_freshness_endpoint(
+    datasource: str,
+    table_name: str,
+    payload: dict[str, Any] | None = None,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Run live table freshness check and optionally persist freshness SLA settings."""
+    from app.services.advanced_dq_insights import evaluate_table_freshness
+
+    body = dict(payload or {})
+    connection_id = body.get("connection_id")
+    RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
+
+    max_age = body.get("max_age_hours")
+    ts_col = body.get("timestamp_column")
+    save_sla = bool(body.get("save_sla", False))
+    try:
+        return evaluate_table_freshness(
+            datasource=datasource,
+            table_name=table_name,
+            connection_id=connection_id,
+            max_age_hours=float(max_age) if max_age is not None else None,
+            timestamp_column=str(ts_col).strip() if ts_col else None,
+            save_sla=save_sla,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Freshness evaluation failed: {exc}")
+
+
+@router.post("/schema-drift/{datasource}/{table_name:path}")
+def capture_schema_drift_baseline_endpoint(
+    datasource: str,
+    table_name: str,
+    payload: dict[str, Any] | None = None,
+    current_user: User = Depends(get_current_user),
+) -> dict[str, Any]:
+    """Capture current live schema as baseline or return current schema drift diff."""
+    from app.services.advanced_dq_insights import detect_table_schema_drift, save_schema_baseline
+
+    body = dict(payload or {})
+    connection_id = body.get("connection_id")
+    RbacScopeService.require_table_access(current_user, datasource, table_name, connection_id)
+
+    capture = bool(body.get("save_baseline", True))
+    try:
+        if capture:
+            saved = save_schema_baseline(
+                datasource=datasource,
+                table_name=table_name,
+                connection_id=connection_id,
+                actor=current_user.username,
+            )
+            drift = detect_table_schema_drift(
+                datasource=datasource,
+                table_name=table_name,
+                connection_id=connection_id,
+            )
+            return {**drift, "baseline_saved": True, "baseline": saved["baseline"]}
+        return detect_table_schema_drift(
+            datasource=datasource,
+            table_name=table_name,
+            connection_id=connection_id,
+        )
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail=f"Schema drift baseline operation failed: {exc}")
