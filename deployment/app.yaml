@@ -1,4 +1,5 @@
 # SentrixDQ — Databricks App runtime configuration
+# Built by Bijjam Rakesh Reddy | Powered by Info Services (https://www.infoservices.com/)
 # Canonical copy lives in deployment/app.yaml; build.sh syncs this to the repo root.
 # Databricks substitutes DATABRICKS_APP_PORT in the command port argument at runtime.
 

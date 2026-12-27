@@ -247,7 +247,7 @@ export function AppSidebar() {
         ))}
       </SidebarContent>
 
-      <SidebarFooter className="p-3 border-t border-slate-100/80">
+      <SidebarFooter className="p-3 border-t border-slate-100/80 space-y-2">
         <SidebarMenu>
           <SidebarMenuItem>
             <SidebarMenuButton asChild size="lg" className="w-full hover:bg-slate-50 rounded-2xl px-2.5" tooltip={user?.username}>
@@ -280,6 +280,19 @@ export function AppSidebar() {
             </SidebarMenuButton>
           </SidebarMenuItem>
         </SidebarMenu>
+        {!collapsed && (
+          <div className="px-2.5 pt-1 text-[10px] text-slate-400 flex items-center justify-between border-t border-slate-100/70">
+            <span>Powered by</span>
+            <a
+              href="https://www.infoservices.com/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="font-semibold text-sky-600 hover:text-sky-700 hover:underline transition-colors"
+            >
+              Info Services
+            </a>
+          </div>
+        )}
       </SidebarFooter>
     </Sidebar>
   );

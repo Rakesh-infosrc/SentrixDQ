@@ -1,4 +1,7 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 320" width="1200" height="320" role="img" aria-label="SentrixDQ Glassmorphic Hero Banner">
+  <!-- SentrixDQ | Built by Bijjam Rakesh Reddy | Powered by Info Services (https://www.infoservices.com/) -->
+  <title>SentrixDQ — Powered by Info Services</title>
+  <desc>Engineered by Bijjam Rakesh Reddy &amp; Gokulakrishnan | Watermark: Built by Bijjam Rakesh Reddy</desc>
   <defs>
     <linearGradient id="bgGrad" x1="0%" y1="0%" x2="100%" y2="100%">
       <stop offset="0%" stop-color="#070B19"/>

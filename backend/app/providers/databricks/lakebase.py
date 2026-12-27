@@ -2,6 +2,7 @@ from __future__ import annotations
 
 """
 Databricks Lakebase (Serverless Postgres) Provider & Branch Manager.
+Author: Bijjam Rakesh Reddy | Powered by Info Services (https://www.infoservices.com/)
 
 Supports:
 1. Databricks Apps runtime resource bindings (`ENDPOINT_NAME`, `PGHOST`, `PGDATABASE`,

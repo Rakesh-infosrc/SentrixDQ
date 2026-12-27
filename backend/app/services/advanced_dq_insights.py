@@ -1,5 +1,6 @@
 """
 Phase 8: Advanced Data Quality Capabilities Service.
+Author: Bijjam Rakesh Reddy | Powered by Info Services (https://www.infoservices.com/)
 
 Provides unified, warehouse-agnostic capabilities beyond pass/fail rule runs:
 1. Data freshness monitoring (DESCRIBE DETAIL / max timestamp column / SLA tracking)

@@ -1,4 +1,6 @@
-# DQ Demo — slim FastAPI entry (Dashboard + Asset Catalog + Databricks Integrations)
+# SentrixDQ — Databricks-Native Data Quality & Observability Platform
+# Author: Bijjam Rakesh Reddy | Contributors: Bijjam Rakesh Reddy & Gokulakrishnan
+# Powered by Info Services (https://www.infoservices.com/)
 from __future__ import annotations
 
 from fastapi import FastAPI, HTTPException, Request
@@ -83,6 +85,8 @@ def create_app() -> FastAPI:
             response.headers.setdefault("X-Frame-Options", "SAMEORIGIN")
             response.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
             response.headers.setdefault("Permissions-Policy", "camera=(), microphone=(), geolocation=()")
+            response.headers.setdefault("X-Powered-By", "Info Services (https://www.infoservices.com/)")
+            response.headers.setdefault("X-SentrixDQ-Author", "Bijjam Rakesh Reddy")
             if request.url.path.startswith("/api/") or request.url.path in ("/health", "/ready"):
                 response.headers.setdefault("Cache-Control", "no-store")
             return response
@@ -116,7 +120,12 @@ def create_app() -> FastAPI:
 
     @app.get("/health", tags=["health"])
     def health_root():
-        return {"status": "ok", "service": "dq-demo-backend"}
+        return {
+            "status": "ok",
+            "service": "sentrixdq-backend",
+            "powered_by": "Info Services (https://www.infoservices.com/)",
+            "author": "Bijjam Rakesh Reddy",
+        }
 
     @app.get("/ready", tags=["health"])
     def ready_root():

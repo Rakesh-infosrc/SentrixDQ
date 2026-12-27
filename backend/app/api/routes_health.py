@@ -12,7 +12,12 @@ router = APIRouter()
 
 @router.get("/health", tags=["health"])
 def health() -> dict[str, str]:
-    return {"status": "ok", "service": "dq-observability-backend"}
+    return {
+        "status": "ok",
+        "service": "sentrixdq-backend",
+        "powered_by": "Info Services (https://www.infoservices.com/)",
+        "author": "Bijjam Rakesh Reddy",
+    }
 
 
 @router.get("/ready", tags=["health"])

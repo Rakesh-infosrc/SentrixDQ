@@ -1,9 +1,11 @@
+<!-- SentrixDQ | Done by Bijjam Rakesh Reddy | Contributors: Bijjam Rakesh Reddy & Gokulakrishnan | Powered by Info Services (https://www.infoservices.com/) -->
 <div align="center">
 
 ![SentrixDQ — Databricks-Native Data Quality & Observability](docs/assets/sentrixdq-hero.svg)
 
 <br/>
 
+[![Powered by Info Services](https://img.shields.io/badge/Powered_by-Info_Services-0EA5E9?style=for-the-badge)](https://www.infoservices.com/)
 [![Databricks Apps](https://img.shields.io/badge/Databricks_Apps-OBO_Native-FF3621?style=for-the-badge&logo=databricks&logoColor=white)](docs/DEPLOYMENT_AND_ROLLBACK_RUNBOOK.md)
 [![Lakebase Postgres](https://img.shields.io/badge/Lakebase-Serverless_Postgres-10B981?style=for-the-badge&logo=postgresql&logoColor=white)](docs/ARCHITECTURE.md)
 [![Delta Lake](https://img.shields.io/badge/Unity_Catalog-Delta_%26_Volumes-06B6D4?style=for-the-badge&logo=delta&logoColor=white)](docs/ARCHITECTURE.md)
@@ -204,3 +206,11 @@ cd ..
 | [docs/DEMO_SCRIPT.md](docs/DEMO_SCRIPT.md) | Step-by-step product walkthrough and troubleshooting Q&A |
 | [docs/migration/DEPLOYMENT_GUIDE.md](docs/migration/DEPLOYMENT_GUIDE.md) | Container layout and required environment variables |
 | [backend/README.md](backend/README.md) | Backend service entrypoint and operational scripts |
+
+---
+
+<div align="center">
+
+**Powered by [Info Services](https://www.infoservices.com/)** · Engineered by **Bijjam Rakesh Reddy** & **Gokulakrishnan**
+
+</div>

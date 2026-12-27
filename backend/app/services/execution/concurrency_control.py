@@ -1,4 +1,7 @@
-"""Execution concurrency controls and bounded async execution pool (Phase 9)."""
+"""
+Execution concurrency controls and bounded async execution pool (Phase 9).
+Author: Bijjam Rakesh Reddy | Powered by Info Services (https://www.infoservices.com/)
+"""
 
 from __future__ import annotations
 

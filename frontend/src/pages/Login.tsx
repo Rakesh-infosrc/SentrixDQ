@@ -213,9 +213,20 @@ const Login: React.FC = () => {
                         )}
                     </CardContent>
 
-                    <CardFooter className="flex flex-col gap-4 border-t border-slate-50 bg-slate-50/50 py-6 px-8">
+                    <CardFooter className="flex flex-col gap-1.5 border-t border-slate-50 bg-slate-50/50 py-5 px-8">
                         <p className="text-[10px] text-slate-400 uppercase tracking-[0.2em] font-bold text-center">
                             Trusted by enterprise data teams
+                        </p>
+                        <p className="text-[11px] text-slate-500 text-center">
+                            Powered by{" "}
+                            <a
+                                href="https://www.infoservices.com/"
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="font-semibold text-sky-600 hover:text-sky-700 hover:underline"
+                            >
+                                Info Services
+                            </a>
                         </p>
                     </CardFooter>
                 </Card>
