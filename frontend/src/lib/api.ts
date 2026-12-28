@@ -51,6 +51,10 @@ export async function apiFetch<T>(path: string, init?: RequestInit & { timeoutMs
   if (token) {
     headers.set('Authorization', `Bearer ${token}`);
   }
+  if (typeof window !== "undefined" && !headers.has("X-Lakebase-Branch")) {
+    const activeBranch = window.localStorage.getItem("sentrixdq_lakebase_branch") || "production";
+    headers.set("X-Lakebase-Branch", activeBranch);
+  }
 
   const timeoutMs = init?.timeoutMs ?? 60000;
   const controller = new AbortController();

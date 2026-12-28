@@ -106,6 +106,20 @@ def _save_json(path: Path, data: Any) -> None:
 
 
 def list_actions(*, table_name: str | None = None) -> list[DQActionConfig]:
+    from app.core.request_context import get_active_lakebase_branch
+
+    active_branch = get_active_lakebase_branch()
+    if active_branch != "production":
+        try:
+            from app.providers.databricks import lakebase
+
+            if lakebase.is_lakebase_configured():
+                lb_items = lakebase.list_branch_action_policies(branch=active_branch, table_name=table_name)
+                if lb_items:
+                    return [DQActionConfig(**x) for x in lb_items]
+        except Exception:
+            pass
+
     raw = _load_json(_actions_file(), [])
     items = [DQActionConfig(**x) for x in raw if isinstance(x, dict)]
     if table_name:
@@ -114,18 +128,59 @@ def list_actions(*, table_name: str | None = None) -> list[DQActionConfig]:
 
 
 def save_action(action: DQActionConfig) -> DQActionConfig:
+    from app.core.request_context import get_active_lakebase_branch
+
+    active_branch = get_active_lakebase_branch()
+    payload = action.model_dump(mode="json")
+
+    if active_branch != "production":
+        try:
+            from app.providers.databricks import lakebase
+
+            if lakebase.is_lakebase_configured():
+                lakebase.upsert_branch_action_policy(payload, branch=active_branch)
+                return action
+        except Exception:
+            pass
+
     items = [a.model_dump(mode="json") for a in list_actions() if a.action_id != action.action_id]
-    items.append(action.model_dump(mode="json"))
+    items.append(payload)
     _save_json(_actions_file(), items)
+    try:
+        from app.providers.databricks import lakebase
+
+        if lakebase.is_lakebase_configured():
+            lakebase.upsert_branch_action_policy(payload, branch="production")
+    except Exception:
+        pass
     return action
 
 
 def delete_action(action_id: str) -> bool:
+    from app.core.request_context import get_active_lakebase_branch
+
+    active_branch = get_active_lakebase_branch()
+    if active_branch != "production":
+        try:
+            from app.providers.databricks import lakebase
+
+            if lakebase.is_lakebase_configured():
+                return lakebase.delete_branch_action_policy(action_id, branch=active_branch)
+        except Exception:
+            pass
+
     existing = list_actions()
     remaining = [a.model_dump(mode="json") for a in existing if a.action_id != action_id]
     if len(remaining) == len(existing):
         return False
     _save_json(_actions_file(), remaining)
+    try:
+        from app.providers.databricks import lakebase
+
+        if lakebase.is_lakebase_configured():
+            lakebase.delete_branch_action_policy(action_id, branch="production")
+    except Exception:
+        pass
     return True
 
 

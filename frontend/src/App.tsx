@@ -6,6 +6,7 @@ import { QueryClientProvider } from "@tanstack/react-query";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import AppLayout from "@/components/app/AppLayout";
 import { ConnectionProvider } from "@/contexts/ConnectionContext";
+import { LakebaseBranchProvider } from "@/contexts/LakebaseBranchContext";
 import { AuthProvider } from "@/contexts/AuthContext";
 import { AICopilotProvider } from "@/contexts/AICopilotContext";
 import ProtectedRoute from "@/components/auth/ProtectedRoute";
@@ -35,6 +36,7 @@ const App = () => (
       <AuthProvider>
         <IdleTimer />
         <ConnectionProvider>
+          <LakebaseBranchProvider>
           <AICopilotProvider>
           <TooltipProvider>
             <Toaster />
@@ -68,6 +70,7 @@ const App = () => (
             </BrowserRouter>
           </TooltipProvider>
           </AICopilotProvider>
+          </LakebaseBranchProvider>
         </ConnectionProvider>
       </AuthProvider>
     </QueryClientProvider>

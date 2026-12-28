@@ -23,6 +23,7 @@ import {
 import { GlobalSearch } from "@/components/dashboard/GlobalSearch";
 import { DATABRICKS_ONLY_DEMO } from "@/lib/demo-config";
 import { CatalogScopePicker } from "@/components/app/CatalogScopePicker";
+import { LakebaseBranchSwitcher } from "@/components/app/LakebaseBranchControl";
 import { SidebarTrigger } from "@/components/ui/sidebar";
 import { BellMicroIcon, RefreshMicroIcon } from "@/components/icons/CustomIcons";
 import { useQuery } from "@tanstack/react-query";
@@ -216,6 +217,8 @@ export function AppHeader({ className }: { className?: string }) {
         )}
 
         <div className="h-4 w-[1px] bg-slate-200 mx-1" />
+
+        <LakebaseBranchSwitcher />
 
         <Popover>
           <PopoverTrigger asChild>

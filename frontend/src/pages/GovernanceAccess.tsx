@@ -1,5 +1,6 @@
 import * as React from "react";
 import { useMutation, useQuery } from "@tanstack/react-query";
+import { LakebaseBranchManagerCard } from "@/components/app/LakebaseBranchControl";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -559,6 +560,8 @@ export default function GovernanceAccess() {
           </TabsContent>
         )}
       </Tabs>
+
+      <LakebaseBranchManagerCard />
     </main>
   );
 }

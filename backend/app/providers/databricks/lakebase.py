@@ -288,11 +288,11 @@ class LakebasePoolManager:
             pool = ConnectionPool(
                 conninfo=conninfo,
                 connection_class=EndpointOAuthConnection,
-                min_size=1,
+                min_size=int(os.getenv("LAKEBASE_POOL_MIN_SIZE", "0")),
                 max_size=int(os.getenv("LAKEBASE_POOL_MAX_SIZE", "10")),
                 max_lifetime=_TOKEN_TTL_SECONDS,
-                reconnect_timeout=15.0,
-                kwargs={"row_factory": dict_row, "autocommit": False},
+                reconnect_timeout=30.0,
+                kwargs={"row_factory": dict_row, "autocommit": False, "connect_timeout": 20},
                 open=True,
             )
             self._pools[cache_key] = pool
@@ -321,6 +321,31 @@ class LakebasePoolManager:
 
 
 _pool_manager = LakebasePoolManager()
+_initialized_branches_lock = threading.Lock()
+_initialized_branches: set[str] = set()
+
+
+def enable_endpoint(endpoint_name: str) -> bool:
+    """Re-enable a disabled Lakebase compute endpoint using databricks-sdk."""
+    if not endpoint_name:
+        return False
+    try:
+        from databricks.sdk.service.postgres import Endpoint, EndpointSpec
+
+        w = _WorkspaceClientHolder.get()
+        op = w.postgres.update_endpoint(
+            name=endpoint_name,
+            update_mask="spec.disabled",
+            endpoint=Endpoint(spec=EndpointSpec(disabled=False)),
+        )
+        if hasattr(op, "wait"):
+            op.wait()
+        _pool_manager.evict_pool(endpoint_name)
+        logger.info("[lakebase] Re-enabled endpoint %s", endpoint_name)
+        return True
+    except Exception as exc:
+        logger.warning("[lakebase] Failed to auto-enable endpoint %s: %s", endpoint_name, exc)
+        return False
 
 
 @contextmanager
@@ -330,11 +355,22 @@ def get_connection(
     endpoint_name: str | None = None,
     timeout: float | None = None,
 ) -> Iterator[Any]:
-    """Borrow a Lakebase Postgres connection (dict_row enabled) and release cleanly."""
-    pool = _pool_manager.get_pool(branch=branch, endpoint_name=endpoint_name)
-    conn_ctx = pool.connection(timeout=timeout) if timeout is not None else pool.connection()
-    with conn_ctx as conn:
-        yield conn
+    """Borrow a Lakebase Postgres connection (dict_row enabled), auto-enabling disabled endpoints."""
+    ep = resolve_endpoint_name(branch=branch, endpoint_name=endpoint_name)
+    try:
+        pool = _pool_manager.get_pool(branch=branch, endpoint_name=endpoint_name)
+        conn_ctx = pool.connection(timeout=timeout) if timeout is not None else pool.connection()
+        with conn_ctx as conn:
+            yield conn
+            return
+    except Exception as exc:
+        if "endpoint has been disabled" in str(exc).lower() and enable_endpoint(ep):
+            pool = _pool_manager.get_pool(branch=branch, endpoint_name=endpoint_name)
+            conn_ctx = pool.connection(timeout=timeout) if timeout is not None else pool.connection()
+            with conn_ctx as conn:
+                yield conn
+                return
+        raise
 
 
 def query_all(
@@ -485,7 +521,7 @@ def healthcheck(*, branch: str | None = None) -> dict[str, Any]:
         row = query_one(
             "SELECT version() AS pg_version, current_database() AS db, NOW() AS server_time;",
             branch=branch,
-            timeout=4.0,
+            timeout=20.0,
         )
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return {
@@ -498,12 +534,53 @@ def healthcheck(*, branch: str | None = None) -> dict[str, Any]:
             "latency_ms": latency_ms,
         }
     except Exception as exc:
+        diag: dict[str, Any] = {}
+        direct_err = str(exc)
+        try:
+            import psycopg
+
+            host = _token_cache.get_host(endpoint)
+            user = _token_cache.get_user()
+            dbname = (os.getenv("PGDATABASE") or _DEFAULT_DATABASE).strip()
+            port = int((os.getenv("PGPORT") or _DEFAULT_PORT))
+            sslmode = (os.getenv("PGSSLMODE") or _DEFAULT_SSLMODE).strip()
+            diag = {"host": host, "user": user, "database": dbname}
+            tok = _token_cache.get_token(endpoint, force_refresh=True)
+            with psycopg.connect(
+                host=host,
+                port=port,
+                dbname=dbname,
+                user=user,
+                password=tok,
+                sslmode=sslmode,
+                connect_timeout=15,
+            ) as conn:
+                with conn.cursor() as cur:
+                    cur.execute("SELECT version(), current_database();")
+                    direct_row = cur.fetchone()
+                    latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
+                    return {
+                        "status": "ok",
+                        "endpoint_name": endpoint,
+                        "project_id": parts.project_id if parts else None,
+                        "branch": parts.branch_id if parts else (branch or _DEFAULT_BRANCH),
+                        "database": direct_row[1] if direct_row else dbname,
+                        "pg_version": direct_row[0] if direct_row else None,
+                        "latency_ms": latency_ms,
+                        "note": "Connected via direct fallback after pool timeout.",
+                    }
+        except Exception as diag_exc:
+            direct_err = f"{type(diag_exc).__name__}: {diag_exc}"
+            logger.warning("[lakebase] Healthcheck failed for %s (%s): %s", endpoint, diag, direct_err)
+
         latency_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         return {
             "status": "error",
             "endpoint_name": endpoint,
+            "project_id": parts.project_id if parts else None,
             "branch": parts.branch_id if parts else (branch or _DEFAULT_BRANCH),
-            "error": str(exc),
+            **diag,
+            "error": direct_err,
             "latency_ms": latency_ms,
         }
 
@@ -619,3 +696,345 @@ def delete_branch(branch_id: str, *, project_name: str | None = None) -> dict[st
 def close_all_pools() -> None:
     """Shut down all cached Lakebase connection pools (for FastAPI lifespan shutdown)."""
     _pool_manager.close_all()
+
+
+# ---------------------------------------------------------------------------
+# Branch-Scoped OLTP Persistence, Diff & Promotion Helpers
+# ---------------------------------------------------------------------------
+
+
+def ensure_branch_schema(*, branch: str | None = None) -> str:
+    """Ensure `sentrixdq` schema & tables exist on `branch` (cached per process)."""
+    target_branch = validate_branch_slug(branch or _DEFAULT_BRANCH)
+    with _initialized_branches_lock:
+        if target_branch in _initialized_branches:
+            return target_branch
+    init_schema(branch=target_branch)
+    with _initialized_branches_lock:
+        _initialized_branches.add(target_branch)
+    return target_branch
+
+
+def record_branch_audit(
+    *,
+    actor: str,
+    action: str,
+    source_branch: str,
+    target_branch: str,
+    details: dict[str, Any] | None = None,
+    branch: str = _DEFAULT_BRANCH,
+) -> str:
+    """Write an audit record into `sentrixdq.branch_audit_log`."""
+    import json
+    from uuid import uuid4
+
+    audit_id = f"lb-aud-{uuid4().hex[:12]}"
+    ensure_branch_schema(branch=branch)
+    execute(
+        """
+        INSERT INTO sentrixdq.branch_audit_log
+            (audit_id, actor, action, source_branch, target_branch, details_json)
+        VALUES (%s, %s, %s, %s, %s, %s::jsonb)
+        """,
+        (
+            audit_id,
+            actor or "system",
+            action,
+            source_branch,
+            target_branch,
+            json.dumps(details or {}, default=str),
+        ),
+        branch=branch,
+    )
+    return audit_id
+
+
+def list_branch_audit(*, limit: int = 50, branch: str = _DEFAULT_BRANCH) -> list[dict[str, Any]]:
+    """Return recent branch lifecycle & promotion audit events."""
+    ensure_branch_schema(branch=branch)
+    rows = query_all(
+        """
+        SELECT audit_id, actor, action, source_branch, target_branch, details_json, created_at
+        FROM sentrixdq.branch_audit_log
+        ORDER BY created_at DESC
+        LIMIT %s
+        """,
+        (max(1, min(int(limit), 200)),),
+        branch=branch,
+    )
+    for r in rows:
+        if r.get("created_at") is not None:
+            r["created_at"] = r["created_at"].isoformat() if hasattr(r["created_at"], "isoformat") else str(r["created_at"])
+    return rows
+
+
+def get_branch_table_config(
+    env: str,
+    datasource: str,
+    table_name: str,
+    connection_id: str | None = None,
+    *,
+    branch: str = _DEFAULT_BRANCH,
+) -> dict[str, Any] | None:
+    """Load a table's DQ rule config JSON from the specified Lakebase branch."""
+    ensure_branch_schema(branch=branch)
+    conn_key = connection_id or ""
+    row = query_one(
+        """
+        SELECT id, environment, datasource, table_name, connection_id, config_json, updated_at
+        FROM sentrixdq.table_configs
+        WHERE environment = %s AND datasource = %s AND table_name = %s AND connection_id = %s
+        LIMIT 1
+        """,
+        (env, datasource.lower(), table_name, conn_key),
+        branch=branch,
+    )
+    if not row and conn_key:
+        row = query_one(
+            """
+            SELECT id, environment, datasource, table_name, connection_id, config_json, updated_at
+            FROM sentrixdq.table_configs
+            WHERE environment = %s AND datasource = %s AND table_name = %s
+            ORDER BY updated_at DESC
+            LIMIT 1
+            """,
+            (env, datasource.lower(), table_name),
+            branch=branch,
+        )
+    return row
+
+
+def upsert_branch_table_config(
+    env: str,
+    datasource: str,
+    table_name: str,
+    config_json: dict[str, Any],
+    connection_id: str | None = None,
+    *,
+    branch: str = _DEFAULT_BRANCH,
+) -> None:
+    """Upsert a table's DQ rule config JSON into the specified Lakebase branch."""
+    import json
+
+    ensure_branch_schema(branch=branch)
+    conn_key = connection_id or str(config_json.get("connection_id") or "")
+    row_id = f"{env}:{datasource.lower()}:{table_name}:{conn_key}"
+    execute(
+        """
+        INSERT INTO sentrixdq.table_configs
+            (id, environment, datasource, table_name, connection_id, config_json, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s::jsonb, NOW())
+        ON CONFLICT (environment, datasource, table_name, connection_id)
+        DO UPDATE SET config_json = EXCLUDED.config_json, updated_at = NOW()
+        """,
+        (row_id, env, datasource.lower(), table_name, conn_key, json.dumps(config_json, default=str)),
+        branch=branch,
+    )
+
+
+def list_branch_table_configs(env: str, *, branch: str = _DEFAULT_BRANCH) -> list[dict[str, Any]]:
+    ensure_branch_schema(branch=branch)
+    return query_all(
+        """
+        SELECT id, environment, datasource, table_name, connection_id, config_json, updated_at
+        FROM sentrixdq.table_configs
+        WHERE environment = %s
+        ORDER BY table_name
+        """,
+        (env,),
+        branch=branch,
+    )
+
+
+def list_branch_action_policies(*, branch: str = _DEFAULT_BRANCH, table_name: str | None = None) -> list[dict[str, Any]]:
+    ensure_branch_schema(branch=branch)
+    rows = query_all(
+        """
+        SELECT action_id, name, action_type, datasource, table_name, condition,
+               cooldown_minutes, on_status_change_only, config_json, enabled, updated_at
+        FROM sentrixdq.action_policies
+        ORDER BY updated_at DESC
+        """,
+        branch=branch,
+    )
+    items: list[dict[str, Any]] = []
+    for r in rows:
+        cfg = dict(r.get("config_json") or {})
+        cfg.setdefault("action_id", r["action_id"])
+        cfg.setdefault("name", r["name"])
+        cfg.setdefault("action_type", r["action_type"])
+        cfg.setdefault("datasource", r.get("datasource"))
+        cfg.setdefault("table_name", r.get("table_name") or "*")
+        cfg.setdefault("condition", r["condition"])
+        cfg.setdefault("cooldown_minutes", r["cooldown_minutes"])
+        cfg.setdefault("on_status_change_only", r["on_status_change_only"])
+        cfg.setdefault("enabled", r["enabled"])
+        if table_name and cfg.get("table_name") not in (None, "*", table_name):
+            continue
+        items.append(cfg)
+    return items
+
+
+def upsert_branch_action_policy(action_dict: dict[str, Any], *, branch: str = _DEFAULT_BRANCH) -> None:
+    import json
+
+    ensure_branch_schema(branch=branch)
+    execute(
+        """
+        INSERT INTO sentrixdq.action_policies
+            (action_id, name, action_type, datasource, table_name, condition,
+             cooldown_minutes, on_status_change_only, config_json, enabled, updated_at)
+        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s::jsonb, %s, NOW())
+        ON CONFLICT (action_id) DO UPDATE SET
+            name = EXCLUDED.name,
+            action_type = EXCLUDED.action_type,
+            datasource = EXCLUDED.datasource,
+            table_name = EXCLUDED.table_name,
+            condition = EXCLUDED.condition,
+            cooldown_minutes = EXCLUDED.cooldown_minutes,
+            on_status_change_only = EXCLUDED.on_status_change_only,
+            config_json = EXCLUDED.config_json,
+            enabled = EXCLUDED.enabled,
+            updated_at = NOW()
+        """,
+        (
+            action_dict["action_id"],
+            action_dict["name"],
+            action_dict["action_type"],
+            action_dict.get("datasource"),
+            action_dict.get("table_name") or "*",
+            action_dict.get("condition") or "failed_rules > 0",
+            int(action_dict.get("cooldown_minutes") or 15),
+            bool(action_dict.get("on_status_change_only", False)),
+            json.dumps(action_dict, default=str),
+            bool(action_dict.get("enabled", True)),
+        ),
+        branch=branch,
+    )
+
+
+def delete_branch_action_policy(action_id: str, *, branch: str = _DEFAULT_BRANCH) -> bool:
+    ensure_branch_schema(branch=branch)
+    count = execute(
+        "DELETE FROM sentrixdq.action_policies WHERE action_id = %s",
+        (action_id,),
+        branch=branch,
+    )
+    return count > 0
+
+
+def diff_branches(
+    source_branch: str,
+    target_branch: str = _DEFAULT_BRANCH,
+    *,
+    env: str = "PROD",
+) -> dict[str, Any]:
+    """Compare table rule configs and action policies between `source_branch` and `target_branch`."""
+    src = validate_branch_slug(source_branch)
+    tgt = validate_branch_slug(target_branch)
+
+    src_tables = {(r["datasource"], r["table_name"], r["connection_id"]): r for r in list_branch_table_configs(env, branch=src)}
+    tgt_tables = {(r["datasource"], r["table_name"], r["connection_id"]): r for r in list_branch_table_configs(env, branch=tgt)}
+
+    table_diffs: list[dict[str, Any]] = []
+    for key, s_row in src_tables.items():
+        t_row = tgt_tables.get(key)
+        s_rules = {r.get("rule_id"): r for r in (s_row.get("config_json") or {}).get("rules", []) if r.get("rule_id")}
+        t_rules = {r.get("rule_id"): r for r in ((t_row or {}).get("config_json") or {}).get("rules", []) if r.get("rule_id")}
+
+        added = [r for rid, r in s_rules.items() if rid not in t_rules]
+        removed = [r for rid, r in t_rules.items() if rid not in s_rules]
+        modified = [
+            {"rule_id": rid, "before": t_rules[rid], "after": r}
+            for rid, r in s_rules.items()
+            if rid in t_rules and r != t_rules[rid]
+        ]
+        if added or removed or modified or t_row is None:
+            table_diffs.append(
+                {
+                    "datasource": key[0],
+                    "table_name": key[1],
+                    "connection_id": key[2],
+                    "change_type": "ADDED_TABLE" if t_row is None else "MODIFIED",
+                    "added_rules": added,
+                    "modified_rules": modified,
+                    "removed_rules": removed,
+                }
+            )
+
+    src_actions = {a["action_id"]: a for a in list_branch_action_policies(branch=src)}
+    tgt_actions = {a["action_id"]: a for a in list_branch_action_policies(branch=tgt)}
+    action_diffs: list[dict[str, Any]] = []
+    for aid, s_act in src_actions.items():
+        t_act = tgt_actions.get(aid)
+        if t_act is None:
+            action_diffs.append({"action_id": aid, "name": s_act.get("name"), "change_type": "ADDED", "after": s_act})
+        elif s_act != t_act:
+            action_diffs.append({"action_id": aid, "name": s_act.get("name"), "change_type": "MODIFIED", "before": t_act, "after": s_act})
+
+    return {
+        "source_branch": src,
+        "target_branch": tgt,
+        "has_changes": bool(table_diffs or action_diffs),
+        "table_changes_count": len(table_diffs),
+        "action_changes_count": len(action_diffs),
+        "table_diffs": table_diffs,
+        "action_diffs": action_diffs,
+    }
+
+
+def promote_branch(
+    source_branch: str,
+    target_branch: str = _DEFAULT_BRANCH,
+    *,
+    actor: str = "system",
+    env: str = "PROD",
+) -> dict[str, Any]:
+    """Promote table rule configs and action policies from `source_branch` into `target_branch`."""
+    src = validate_branch_slug(source_branch)
+    tgt = validate_branch_slug(target_branch)
+    if src == tgt:
+        raise ValueError("Source and target branches must be different.")
+
+    diff = diff_branches(src, tgt, env=env)
+    src_tables = list_branch_table_configs(env, branch=src)
+    src_actions = list_branch_action_policies(branch=src)
+
+    promoted_tables = 0
+    for row in src_tables:
+        upsert_branch_table_config(
+            env,
+            row["datasource"],
+            row["table_name"],
+            row["config_json"],
+            connection_id=row.get("connection_id"),
+            branch=tgt,
+        )
+        promoted_tables += 1
+
+    promoted_actions = 0
+    for act in src_actions:
+        upsert_branch_action_policy(act, branch=tgt)
+        promoted_actions += 1
+
+    audit_id = record_branch_audit(
+        actor=actor,
+        action="PROMOTE_BRANCH",
+        source_branch=src,
+        target_branch=tgt,
+        details={
+            "promoted_tables": promoted_tables,
+            "promoted_actions": promoted_actions,
+            "table_changes_count": diff["table_changes_count"],
+            "action_changes_count": diff["action_changes_count"],
+        },
+        branch=tgt,
+    )
+    return {
+        "promoted": True,
+        "source_branch": src,
+        "target_branch": tgt,
+        "promoted_tables": promoted_tables,
+        "promoted_actions": promoted_actions,
+        "audit_id": audit_id,
+    }

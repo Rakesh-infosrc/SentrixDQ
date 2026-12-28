@@ -22,6 +22,7 @@ from app.api.routes_history import router as history_router
 from app.api.routes_incidents import router as incidents_router
 from app.api.routes_integrations_connections import router as integrations_connections_router
 from app.api.routes_kpi import router as kpi_router
+from app.api.routes_lakebase import router as lakebase_router
 from app.api.routes_business import router as business_router
 from app.api.routes_lineage import router as lineage_router
 from app.api.routes_results import admin_router, execute_router, results_router
@@ -217,6 +218,7 @@ def create_app() -> FastAPI:
     app.include_router(kpi_router, prefix="/api")
     app.include_router(lineage_router, prefix="/api")
     app.include_router(business_router, prefix="/api")
+    app.include_router(lakebase_router, prefix="/api")
 
     @app.get("/health/lakebase", tags=["health"])
     def lakebase_health():

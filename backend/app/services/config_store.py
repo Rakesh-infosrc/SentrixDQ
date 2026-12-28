@@ -158,8 +158,27 @@ def _coerce_table_config(value: TableConfig | dict[str, Any] | None) -> TableCon
 def load_table_config(datasource: DatasourceType | str, table_name: str, connection_id: str | None = None) -> TableConfig | None:
     env = get_settings().environment.value
     ds_val = datasource.value if hasattr(datasource, "value") else str(datasource).lower()
+    from app.core.request_context import get_active_lakebase_branch
+
+    active_branch = get_active_lakebase_branch()
 
     def _load() -> TableConfig | None:
+        if active_branch != "production":
+            try:
+                from app.providers.databricks import lakebase
+
+                if lakebase.is_lakebase_configured():
+                    lb_row = lakebase.get_branch_table_config(
+                        env, ds_val, table_name, connection_id=connection_id, branch=active_branch
+                    )
+                    if lb_row and isinstance(lb_row.get("config_json"), dict):
+                        cfg_dict = dict(lb_row["config_json"])
+                        if connection_id:
+                            cfg_dict["connection_id"] = connection_id
+                        return validate_table_config(cfg_dict)
+            except Exception:
+                pass
+
         item = get_config_store().get_table_config(env, ds_val, table_name, connection_id=connection_id)
         if not item or not isinstance(item.get("config_json"), dict):
             return None
@@ -172,7 +191,7 @@ def load_table_config(datasource: DatasourceType | str, table_name: str, connect
 
     cached = get_or_load(
         "table_config",
-        (env, ds_val, table_name, connection_id or ""),
+        (env, ds_val, table_name, connection_id or "", active_branch),
         _load,
     )
     return _coerce_table_config(cached)
@@ -180,7 +199,49 @@ def load_table_config(datasource: DatasourceType | str, table_name: str, connect
 
 def save_table_config(cfg: TableConfig) -> None:
     env = get_settings().environment.value
-    get_config_store().upsert_table_config(env, cfg.datasource.value, cfg.table_name, cfg.model_dump(mode="json"))
+    from app.core.request_context import get_active_lakebase_branch
+
+    active_branch = get_active_lakebase_branch()
+    payload = cfg.model_dump(mode="json")
+
+    if active_branch != "production":
+        try:
+            from app.providers.databricks import lakebase
+
+            if lakebase.is_lakebase_configured():
+                lakebase.upsert_branch_table_config(
+                    env,
+                    cfg.datasource.value,
+                    cfg.table_name,
+                    payload,
+                    connection_id=getattr(cfg, "connection_id", None),
+                    branch=active_branch,
+                )
+                return
+        except Exception as exc:
+            import logging
+
+            logging.getLogger(__name__).warning(
+                "[lakebase] Branch save failed (%s), falling back to primary store: %s",
+                active_branch,
+                exc,
+            )
+
+    get_config_store().upsert_table_config(env, cfg.datasource.value, cfg.table_name, payload)
+    try:
+        from app.providers.databricks import lakebase
+
+        if lakebase.is_lakebase_configured():
+            lakebase.upsert_branch_table_config(
+                env,
+                cfg.datasource.value,
+                cfg.table_name,
+                payload,
+                connection_id=getattr(cfg, "connection_id", None),
+                branch="production",
+            )
+    except Exception:
+        pass
 
 
 def delete_config(datasource: DatasourceType, table_name: str) -> None:
