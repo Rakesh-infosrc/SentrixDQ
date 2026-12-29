@@ -620,7 +620,7 @@ def list_branches(*, project_name: str | None = None) -> list[dict[str, Any]]:
                 "branch_id": branch_id,
                 "is_default": bool(getattr(status, "default", False) or branch_id == _DEFAULT_BRANCH),
                 "source_branch": getattr(spec, "source_branch", None),
-                "current_state": str(getattr(status, "current_state", "") or ""),
+                "current_state": str(getattr(status, "current_state", "") or "").split(".")[-1],
                 "expire_time": str(getattr(status, "expire_time", "") or ""),
                 "create_time": str(getattr(b, "create_time", "") or ""),
             }
@@ -709,6 +709,19 @@ def ensure_branch_schema(*, branch: str | None = None) -> str:
     with _initialized_branches_lock:
         if target_branch in _initialized_branches:
             return target_branch
+    try:
+        row = query_one(
+            "SELECT to_regclass('sentrixdq.table_configs') AS tbl, "
+            "to_regclass('sentrixdq.action_policies') AS pol, "
+            "to_regclass('sentrixdq.branch_audit_log') AS aud;",
+            branch=target_branch,
+        )
+        if row and row.get("tbl") and row.get("pol") and row.get("aud"):
+            with _initialized_branches_lock:
+                _initialized_branches.add(target_branch)
+            return target_branch
+    except Exception:
+        pass
     init_schema(branch=target_branch)
     with _initialized_branches_lock:
         _initialized_branches.add(target_branch)
