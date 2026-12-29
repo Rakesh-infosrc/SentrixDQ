@@ -1,4 +1,4 @@
-# Data Sentinel — Databricks-native production dependencies
+# SentrixDQ — Databricks-native production dependencies
 # Install: pip install -r requirements-databricks.txt
 
 fastapi

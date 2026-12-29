@@ -1273,7 +1273,7 @@ function ConnectionSetupStepper({
                       <Input
                         value={details.s3_root}
                         onChange={(e) => setDetails((d) => ({ ...d, s3_root: e.target.value }))}
-                        placeholder="s3://your-bucket/dq-demo/"
+                        placeholder="s3://your-bucket/sentrixdq/"
                       />
                       <p className="text-xs text-muted-foreground mt-1">
                         Unity Catalog managed location for DQ tables. Leave empty to use this workspace&apos;s

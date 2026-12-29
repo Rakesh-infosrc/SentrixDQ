@@ -57,12 +57,12 @@ def create_app() -> FastAPI:
     import logging
 
     logger = logging.getLogger(__name__)
-    logger.info("Starting DQ Demo backend on platform: %s", settings.platform)
+    logger.info("Starting SentrixDQ backend on platform: %s", settings.platform)
 
     app = FastAPI(
-        title="DQ Demo Backend",
+        title="SentrixDQ Control Plane API",
         version="1.0.0",
-        description="Client demo API — Dashboard, Asset Catalog, Databricks Integrations",
+        description="SentrixDQ — Databricks-Native Data Quality & Lakebase Observability API | Powered by Info Services",
     )
 
     app.state.settings = settings
@@ -143,7 +143,7 @@ def create_app() -> FastAPI:
             return FileResponse(frontend_index)
         return {
             "status": "ok",
-            "service": "dq-demo-backend",
+            "service": "sentrixdq-backend",
             "docs": "/docs",
             "health": "/health",
         }
@@ -225,6 +225,16 @@ def create_app() -> FastAPI:
         from app.providers.databricks.lakebase import healthcheck
 
         return healthcheck()
+
+    @app.get("/favicon.ico", include_in_schema=False, response_model=None)
+    def favicon():
+        ico_path = frontend_dist / "favicon.ico"
+        if ico_path.exists():
+            return FileResponse(ico_path, media_type="image/x-icon", headers={"Cache-Control": "public, max-age=86400"})
+        svg_path = frontend_dist / "sentrixdq-logo.svg"
+        if svg_path.exists():
+            return FileResponse(svg_path, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=86400"})
+        return JSONResponse(status_code=404, content={"error": {"message": "Favicon not found."}})
 
     @app.get("/{full_path:path}", response_model=None)
     def frontend_spa_fallback(full_path: str, request: Request) -> FileResponse | JSONResponse:

@@ -1,4 +1,4 @@
-# Data Sentinel backend dependencies
+# SentrixDQ backend dependencies
 #
 # Databricks Apps / PLATFORM=databricks (default):
 #   pip install -r requirements-databricks.txt
