@@ -3373,10 +3373,10 @@ export default function TablesRules() {
                                    <div className="bg-muted/10 border-t border-slate-100">
                                      <Tabs defaultValue="overview" className="w-full">
                                        <div className="px-4 pt-4 flex items-center justify-between border-b border-slate-100 bg-white/50">
-                                          <TabsList className="h-8 bg-slate-100/50 p-0.5 rounded-lg border border-slate-200/60 shadow-sm">
-                                             <TabsTrigger value="overview" className="text-[10px] uppercase font-black tracking-widest h-7 data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Overview</TabsTrigger>
-                                             <TabsTrigger value="json" className="text-[10px] uppercase font-black tracking-widest h-7 data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Configuration (JSON)</TabsTrigger>
-                                             <TabsTrigger value="history" className="text-[10px] uppercase font-black tracking-widest h-7 data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Run History</TabsTrigger>
+                                          <TabsList className="h-8 bg-slate-100 p-0.5 rounded-lg border border-slate-200/80 shadow-sm">
+                                             <TabsTrigger value="overview" className="text-[10px] uppercase font-black tracking-widest h-7 text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:!text-white data-[state=active]:shadow-sm">Overview</TabsTrigger>
+                                             <TabsTrigger value="json" className="text-[10px] uppercase font-black tracking-widest h-7 text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:!text-white data-[state=active]:shadow-sm">Configuration (JSON)</TabsTrigger>
+                                             <TabsTrigger value="history" className="text-[10px] uppercase font-black tracking-widest h-7 text-slate-600 data-[state=active]:bg-slate-900 data-[state=active]:!text-white data-[state=active]:shadow-sm">Run History</TabsTrigger>
                                           </TabsList>
                                           
                                           <div className="flex gap-2">

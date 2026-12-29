@@ -834,14 +834,14 @@ export default function Dashboard() {
                 <CardContent className="p-0 flex-1 min-h-0 overflow-hidden">
                   <ScrollArea className="h-full w-full">
                     <table className="w-full text-xs">
-                      <thead className="bg-slate-50/95 dark:bg-slate-900/95 text-[10px] uppercase tracking-widest font-bold text-muted-foreground sticky top-0 border-b border-border/60 z-10 backdrop-blur-sm">
+                      <thead className="bg-slate-100 dark:bg-slate-900 text-[10px] uppercase tracking-widest font-bold text-slate-600 dark:text-slate-300 sticky top-0 border-b border-slate-200 dark:border-slate-800 z-20">
                         <tr>
-                          <th className="px-4 py-2.5 text-left font-bold w-[25%] text-slate-800 dark:text-slate-200">Table Context</th>
-                          <th className="px-4 py-2.5 text-left font-bold text-slate-800 dark:text-slate-200">Rule / Expectation</th>
-                          <th className="px-4 py-2.5 text-left font-bold w-[15%] text-slate-800 dark:text-slate-200">Column(s)</th>
-                          <th className="px-4 py-2.5 text-center font-bold w-20 text-slate-800 dark:text-slate-200">Severity</th>
-                          <th className="px-4 py-2.5 text-center font-bold w-24 text-slate-800 dark:text-slate-200">Impact</th>
-                          <th className="px-4 py-2.5 text-right font-bold w-24 text-slate-800 dark:text-slate-200">Last Run</th>
+                          <th className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-900 px-4 py-2.5 text-left font-bold w-[25%] text-slate-800 dark:text-slate-200 border-b border-slate-200 dark:border-slate-800">Table Context</th>
+                          <th className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-900 px-4 py-2.5 text-left font-bold text-slate-800 dark:text-slate-200 border-b border-slate-200 dark:border-slate-800">Rule / Expectation</th>
+                          <th className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-900 px-4 py-2.5 text-left font-bold w-[15%] text-slate-800 dark:text-slate-200 border-b border-slate-200 dark:border-slate-800">Column(s)</th>
+                          <th className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-900 px-4 py-2.5 text-center font-bold w-20 text-slate-800 dark:text-slate-200 border-b border-slate-200 dark:border-slate-800">Severity</th>
+                          <th className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-900 px-4 py-2.5 text-center font-bold w-24 text-slate-800 dark:text-slate-200 border-b border-slate-200 dark:border-slate-800">Impact</th>
+                          <th className="sticky top-0 z-20 bg-slate-100 dark:bg-slate-900 px-4 py-2.5 text-right font-bold w-24 text-slate-800 dark:text-slate-200 border-b border-slate-200 dark:border-slate-800">Last Run</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-border/40">

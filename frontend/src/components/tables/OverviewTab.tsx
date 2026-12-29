@@ -587,15 +587,15 @@ export function OverviewTab({
                             No column metadata loaded yet.
                         </div>
                     ) : (
-                        <div className="overflow-x-auto max-h-72 border-t">
+                        <div className="overflow-x-auto max-h-72 border-t bg-white">
                             <table className="w-full text-xs text-left border-collapse">
-                                <thead className="bg-slate-50 dark:bg-slate-900 sticky top-0 z-10 border-b border-slate-200 dark:border-slate-800 text-[10px] uppercase text-slate-600 dark:text-slate-300 shadow-[0_1px_0_0_rgba(226,232,240,1)]">
+                                <thead className="bg-slate-100 sticky top-0 z-20 border-b border-slate-200 text-[10px] uppercase text-slate-700">
                                     <tr>
-                                        <th className="px-4 py-2">Column</th>
-                                        <th className="px-4 py-2">Data Type</th>
-                                        <th className="px-4 py-2">Null %</th>
-                                        <th className="px-4 py-2">Distinct (Sample)</th>
-                                        <th className="px-4 py-2">Min – Max</th>
+                                        <th className="sticky top-0 z-20 bg-slate-100 px-4 py-2.5 border-b border-slate-200">Column</th>
+                                        <th className="sticky top-0 z-20 bg-slate-100 px-4 py-2.5 border-b border-slate-200">Data Type</th>
+                                        <th className="sticky top-0 z-20 bg-slate-100 px-4 py-2.5 border-b border-slate-200">Null %</th>
+                                        <th className="sticky top-0 z-20 bg-slate-100 px-4 py-2.5 border-b border-slate-200">Distinct (Sample)</th>
+                                        <th className="sticky top-0 z-20 bg-slate-100 px-4 py-2.5 border-b border-slate-200">Min – Max</th>
                                     </tr>
                                 </thead>
                                 <tbody className="divide-y">
