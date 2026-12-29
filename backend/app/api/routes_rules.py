@@ -1270,6 +1270,38 @@ def _clean_schema_error(detail: str) -> dict[str, Any]:
     return {"message": detail}
 
 
+def _stored_table_matches_scope(
+    table_name: str,
+    cid: str | None,
+    conn_by_id: dict[str, dict[str, Any]],
+) -> bool:
+    """Enforce saved connection scope (including workspace-native) for stored table configs."""
+    from app.services.catalog.connection_scope_filter import (
+        is_table_in_connection_scope,
+        workspace_native_requires_scope,
+    )
+
+    if cid and cid in conn_by_id:
+        conn_doc = conn_by_id[cid]
+        if workspace_native_requires_scope(conn_doc):
+            return False
+        return is_table_in_connection_scope(table_name, conn_doc)
+
+    # Legacy config without connection_id (or stale cid): validate against workspace-native
+    # or at least one configured connection if connections exist.
+    ws_conn = conn_by_id.get("workspace-native")
+    if ws_conn:
+        if workspace_native_requires_scope(ws_conn):
+            return False
+        return is_table_in_connection_scope(table_name, ws_conn)
+    if conn_by_id:
+        return any(
+            not workspace_native_requires_scope(c) and is_table_in_connection_scope(table_name, c)
+            for c in conn_by_id.values()
+        )
+    return True
+
+
 @router.get("/{datasource}/list")
 def list_tables(
     datasource: DatasourceType,
@@ -1285,7 +1317,6 @@ def list_tables(
     from app.services.catalog.connection_scope_filter import (
         _catalogs_from_connection_scope,
         filter_discovered_tables_by_connection_scope,
-        is_table_in_connection_scope,
         table_fqn_from_row,
     )
 
@@ -1304,8 +1335,7 @@ def list_tables(
             config_json = item.get("config_json")
             cid = config_json.get("connection_id") if isinstance(config_json, dict) else None
             conn_name = conn_map.get(cid) if cid else None
-            conn_doc = conn_by_id.get(cid) if cid else None
-            if conn_doc and not is_table_in_connection_scope(t_name, conn_doc):
+            if not _stored_table_matches_scope(t_name, cid, conn_by_id):
                 continue
             if not RbacScopeService.is_super_admin(current_user) and not RbacScopeService.table_allowed(
                 current_user, datasource.value, cid, conn_name, t_name
@@ -1394,17 +1424,20 @@ def list_tables_summary(
     env = get_settings().environment.value
     try:
         items = get_config_store().list_tables(env, datasource.value)
-        if not RbacScopeService.is_super_admin(current_user):
-            from app.services.platform.store_factory import get_connections_store
+        from app.services.platform.store_factory import get_connections_store
 
-            all_conns = get_connections_store().list_connections(datasource.value)
-            conn_map = {c["id"]: c.get("connection_name") for c in all_conns if "id" in c}
+        all_conns = get_connections_store().list_connections(datasource.value)
+        conn_by_id = {c["id"]: c for c in all_conns if "id" in c}
+        conn_map = {cid: c.get("connection_name") for cid, c in conn_by_id.items()}
+        if not RbacScopeService.is_super_admin(current_user):
             filtered = []
             for item in items:
                 t_name = item.get("table_name", "")
                 config_json = item.get("config_json")
                 cid = config_json.get("connection_id") if isinstance(config_json, dict) else None
                 if connection_id and cid and str(cid) != connection_id:
+                    continue
+                if not _stored_table_matches_scope(t_name, str(cid) if cid else None, conn_by_id):
                     continue
                 conn_name = conn_map.get(cid) if cid else None
                 if RbacScopeService.table_allowed(
@@ -1422,13 +1455,16 @@ def list_tables_summary(
         else:
             slim = []
             for item in items:
+                t_name = item.get("table_name", "")
                 config_json = item.get("config_json")
                 cid = config_json.get("connection_id") if isinstance(config_json, dict) else None
                 if connection_id and cid and str(cid) != connection_id:
                     continue
+                if not _stored_table_matches_scope(t_name, str(cid) if cid else None, conn_by_id):
+                    continue
                 slim.append(
                     {
-                        "table_name": item.get("table_name"),
+                        "table_name": t_name,
                         "connection_id": cid,
                         "updated_at": item.get("updated_at"),
                         "version": item.get("version"),
@@ -1462,7 +1498,8 @@ def list_tables_with_rules(
         from app.services.platform.store_factory import get_connections_store
 
         all_conns = get_connections_store().list_connections(datasource.value)
-        conn_map = {c["id"]: c.get("connection_name") for c in all_conns if "id" in c}
+        conn_by_id = {c["id"]: c for c in all_conns if "id" in c}
+        conn_map = {cid: c.get("connection_name") for cid, c in conn_by_id.items()}
 
         filtered = []
         for item in items:
@@ -1470,6 +1507,8 @@ def list_tables_with_rules(
             config_json = item.get("config_json")
             cid = config_json.get("connection_id") if isinstance(config_json, dict) else None
             conn_name = conn_map.get(cid) if cid else None
+            if not _stored_table_matches_scope(t_name, str(cid) if cid else None, conn_by_id):
+                continue
             if RbacScopeService.is_super_admin(current_user) or RbacScopeService.table_allowed(
                 current_user, datasource.value, cid, conn_name, t_name
             ):
@@ -2951,12 +2990,44 @@ def upload_table_config(
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store config.", "error": str(e)})
 
+    ver, upd_at, _ = _resolve_config_meta(env, body.datasource.value, body.table_name, cfg)
     return {
         "status": "success",
         "message": "Config saved." + (" Rules merged with existing (duplicates skipped)." if body.merge else ""),
-        "version": None,
-        "updated_at": None,
+        "version": ver,
+        "updated_at": upd_at,
     }
+
+
+def _resolve_config_meta(
+    env: str,
+    datasource: str,
+    table_name: str,
+    cfg: TableConfig,
+    connection_id: str | None = None,
+) -> tuple[int, str | None, str | None]:
+    """Resolve table config version and timestamps across primary store or Lakebase branches."""
+    from app.core.request_context import get_active_lakebase_branch
+
+    cid = connection_id if connection_id is not None else getattr(cfg, "connection_id", None)
+    if get_active_lakebase_branch() == "production":
+        try:
+            item = get_config_store().get_table_config(env, datasource, table_name, connection_id=cid)
+            if not item and cid:
+                item = get_config_store().get_table_config(env, datasource, table_name, connection_id=None)
+            if isinstance(item, dict) and item.get("version") is not None:
+                return (
+                    int(item["version"]),
+                    item.get("updated_at"),
+                    item.get("updated_by"),
+                )
+        except Exception:
+            pass
+
+    rule_versions = [int(getattr(r, "version", 1) or 1) for r in (cfg.rules or [])]
+    fallback_ver = max(rule_versions) if rule_versions else 1
+    latest_ts = max((str(getattr(r, "updated_at", "") or "") for r in (cfg.rules or [])), default="") or None
+    return fallback_ver, latest_ts, None
 
 
 @router.get("/{datasource}/{table_name}/config")
@@ -2967,7 +3038,8 @@ def get_table_config(
     current_user: User = Depends(get_current_user)
 ) -> dict[str, Any]:
 
-    cfg = load_table_config(datasource, table_name, connection_id=_normalize_connection_id(connection_id))
+    norm_cid = _normalize_connection_id(connection_id)
+    cfg = load_table_config(datasource, table_name, connection_id=norm_cid)
     if not cfg:
         raise HTTPException(status_code=404, detail="Config not found.")
     
@@ -2992,13 +3064,15 @@ def get_table_config(
                 detail=f"Access to {datasource.value} table '{table_name}' is not allowed for your account."
             )
 
+    env = get_settings().environment.value
+    ver, upd_at, upd_by = _resolve_config_meta(env, datasource.value, table_name, cfg, norm_cid)
     payload = cfg.model_dump(mode="json")
     payload["rules"] = _dq_rules_with_editable_metadata(current_user, cfg.rules)
     return {
         **payload,
-        "version": None,
-        "updated_at": None,
-        "updated_by": None,
+        "version": ver,
+        "updated_at": upd_at,
+        "updated_by": upd_by,
     }
 
 
@@ -3035,12 +3109,14 @@ def list_rules(
                 detail=f"Access to {datasource.value} table '{table_name}' is not allowed for your account."
             )
 
+    env = get_settings().environment.value
+    ver, upd_at, _ = _resolve_config_meta(env, datasource.value, table_name, cfg, connection_id)
     return {
         "table_name": cfg.table_name,
         "datasource": cfg.datasource.value,
         "connection_id": cfg.connection_id,
-        "version": None,
-        "updated_at": None,
+        "version": ver,
+        "updated_at": upd_at,
         "rules": _dq_rules_with_editable_metadata(current_user, cfg.rules),
     }
 

@@ -1322,6 +1322,28 @@ export default function TablesRules() {
     const visibleRowFqn = (t: { table_name?: string | null; name?: string | null }) =>
       String(t.table_name || t.name || "").trim();
 
+    const isTableInConnScope = (
+      conn: (typeof snowConnections)[number] | undefined,
+      tableFqn: string,
+    ): boolean => {
+      if (!conn || conn.scope_enabled === false) return true;
+      const dbs = (conn.allowed_databases || []).map((d) => String(d).trim().toLowerCase()).filter(Boolean);
+      const schs = (conn.allowed_schemas || []).map((s) => String(s).trim().toLowerCase()).filter(Boolean);
+      const tbls = (conn.allowed_tables || []).map((t) => String(t).trim().toLowerCase()).filter(Boolean);
+      if (!dbs.length && !schs.length && !tbls.length) {
+        return conn.id !== "workspace-native";
+      }
+      const fqn = tableFqn.trim().toLowerCase();
+      const parts = fqn.split(".");
+      const db = parts[0] || "";
+      const sch = parts.length >= 2 ? `${parts[0]}.${parts[1]}` : "";
+      const leafSch = parts.length >= 2 ? parts[1] : "";
+      if (dbs.includes(db)) return true;
+      if (schs.includes(sch) || (leafSch && schs.includes(leafSch))) return true;
+      if (tbls.includes(fqn)) return true;
+      return false;
+    };
+
     const pushCatalogRows = (
       ds: DatasourceKey,
       queries: Array<{ data?: CatalogTablesResponse }>,
@@ -1331,10 +1353,15 @@ export default function TablesRules() {
       queries.forEach((q, idx) => {
         const connId = activeIds?.[idx];
         if (!connId || !q.data?.tables) return;
-        const connName = conns.find((c) => c.id === connId)?.connection_name || connId;
+        const connObj = conns.find((c) => c.id === connId);
+        const connName = connObj?.connection_name || connId;
         q.data.tables.forEach((t) => {
           const fqn = String(t.qualified_name || "").trim();
-          if (fqn && isTableAllowed(scope, ds, connName, fqn, connId, isSuperAdmin)) {
+          if (
+            fqn &&
+            isTableInConnScope(connObj, fqn) &&
+            isTableAllowed(scope, ds, connName, fqn, connId, isSuperAdmin)
+          ) {
             items.push({ ds, connId, connName, table_name: fqn });
           }
         });
@@ -1350,10 +1377,11 @@ export default function TablesRules() {
       visibleSnow.forEach((q, idx) => {
         const connId = activeConnectionId?.snowflake?.[idx];
         if (!connId || !q.data?.tables) return;
-        const connName = snowConnections.find(c => c.id === connId)?.connection_name || connId;
+        const connObj = snowConnections.find(c => c.id === connId);
+        const connName = connObj?.connection_name || connId;
         q.data.tables.forEach(t => {
           const fqn = visibleRowFqn(t);
-          if (fqn && isTableAllowed(scope, "snowflake", connName, fqn, connId, isSuperAdmin)) {
+          if (fqn && isTableInConnScope(connObj, fqn) && isTableAllowed(scope, "snowflake", connName, fqn, connId, isSuperAdmin)) {
             items.push({ ds: "snowflake", connId, connName, table_name: fqn });
           }
         });
@@ -1363,10 +1391,11 @@ export default function TablesRules() {
       visibleDbr.forEach((q, idx) => {
         const connId = activeConnectionId?.databricks?.[idx];
         if (!connId || !q.data?.tables) return;
-        const connName = dbrConnections.find(c => c.id === connId)?.connection_name || connId;
+        const connObj = dbrConnections.find(c => c.id === connId);
+        const connName = connObj?.connection_name || connId;
         q.data.tables.forEach(t => {
           const fqn = visibleRowFqn(t);
-          if (fqn && isTableAllowed(scope, "databricks", connName, fqn, connId, isSuperAdmin)) {
+          if (fqn && isTableInConnScope(connObj, fqn) && isTableAllowed(scope, "databricks", connName, fqn, connId, isSuperAdmin)) {
             items.push({ ds: "databricks", connId, connName, table_name: fqn });
           }
         });
@@ -1376,17 +1405,18 @@ export default function TablesRules() {
       visibleBq.forEach((q, idx) => {
         const connId = activeConnectionId?.bigquery?.[idx];
         if (!connId || !q.data?.tables) return;
-        const connName = bqConnections.find(c => c.id === connId)?.connection_name || connId;
+        const connObj = bqConnections.find(c => c.id === connId);
+        const connName = connObj?.connection_name || connId;
         q.data.tables.forEach(t => {
           const fqn = visibleRowFqn(t);
-          if (fqn && isTableAllowed(scope, "bigquery", connName, fqn, connId, isSuperAdmin)) {
+          if (fqn && isTableInConnScope(connObj, fqn) && isTableAllowed(scope, "bigquery", connName, fqn, connId, isSuperAdmin)) {
             items.push({ ds: "bigquery", connId, connName, table_name: fqn });
           }
         });
       });
     }
 
-    // Tables with stored configs (after Sync) — legacy path; inventory API already merges configs
+    // Tables with stored configs (after Sync) — filter strictly by connection scope & RBAC
     const mergeStoredForDs = (
       ds: DatasourceKey,
       activeIds: string[] | undefined,
@@ -1395,7 +1425,8 @@ export default function TablesRules() {
     ) => {
       if (!activeIds?.length || !rows?.length) return;
       for (const connId of activeIds) {
-        const connName = conns.find(c => c.id === connId)?.connection_name || connId;
+        const connObj = conns.find((c) => c.id === connId);
+        const connName = connObj?.connection_name || connId;
         for (const row of rows) {
           const tname = String(row.table_name || "").trim();
           if (!tname) continue;
@@ -1406,6 +1437,7 @@ export default function TablesRules() {
           } else if (activeIds.length !== 1 || activeIds[0] !== connId) {
             continue;
           }
+          if (!isTableInConnScope(connObj, tname)) continue;
           if (!isTableAllowed(scope, ds, connName, tname, connId, isSuperAdmin)) continue;
           items.push({ ds, connId, connName, table_name: tname });
         }
@@ -3342,9 +3374,9 @@ export default function TablesRules() {
                                      <Tabs defaultValue="overview" className="w-full">
                                        <div className="px-4 pt-4 flex items-center justify-between border-b border-slate-100 bg-white/50">
                                           <TabsList className="h-8 bg-slate-100/50 p-0.5 rounded-lg border border-slate-200/60 shadow-sm">
-                                             <TabsTrigger value="overview" className="text-[10px] uppercase font-black tracking-widest h-7 data-[state=active]:bg-white data-[state=active]:shadow-sm">Overview</TabsTrigger>
-                                             <TabsTrigger value="json" className="text-[10px] uppercase font-black tracking-widest h-7 data-[state=active]:bg-white data-[state=active]:shadow-sm">Configuration (JSON)</TabsTrigger>
-                                             <TabsTrigger value="history" className="text-[10px] uppercase font-black tracking-widest h-7 data-[state=active]:bg-white data-[state=active]:shadow-sm">Run History</TabsTrigger>
+                                             <TabsTrigger value="overview" className="text-[10px] uppercase font-black tracking-widest h-7 data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Overview</TabsTrigger>
+                                             <TabsTrigger value="json" className="text-[10px] uppercase font-black tracking-widest h-7 data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Configuration (JSON)</TabsTrigger>
+                                             <TabsTrigger value="history" className="text-[10px] uppercase font-black tracking-widest h-7 data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Run History</TabsTrigger>
                                           </TabsList>
                                           
                                           <div className="flex gap-2">

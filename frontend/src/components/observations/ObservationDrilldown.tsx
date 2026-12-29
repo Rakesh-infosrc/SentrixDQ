@@ -765,12 +765,12 @@ export function ObservationDrilldown({ failure, open, onOpenChange, onNavigateTo
           <div className="p-6 space-y-6">
             <Tabs value={drillTab} onValueChange={(v) => setDrillTab(v as DrillTabId)} className="w-full">
               <TabsList className="grid w-full grid-cols-6 bg-slate-200/50 dark:bg-slate-900/50 p-1 rounded-xl h-12 border border-slate-200 dark:border-slate-800 mb-6">
-                <TabsTrigger value="summary" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:shadow-sm">Summary</TabsTrigger>
-                <TabsTrigger value="execution" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:shadow-sm">Execution</TabsTrigger>
-                <TabsTrigger value="config" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:shadow-sm">Rules</TabsTrigger>
-                <TabsTrigger value="history" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:shadow-sm">History</TabsTrigger>
-                <TabsTrigger value="impact" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:shadow-sm">Impact</TabsTrigger>
-                <TabsTrigger value="lineage" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white dark:data-[state=active]:bg-slate-900 data-[state=active]:shadow-sm">Lineage</TabsTrigger>
+                <TabsTrigger value="summary" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Summary</TabsTrigger>
+                <TabsTrigger value="execution" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Execution</TabsTrigger>
+                <TabsTrigger value="config" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Rules</TabsTrigger>
+                <TabsTrigger value="history" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">History</TabsTrigger>
+                <TabsTrigger value="impact" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Impact</TabsTrigger>
+                <TabsTrigger value="lineage" className="text-[9px] font-black uppercase tracking-wider rounded-lg data-[state=active]:bg-white data-[state=active]:text-slate-900 dark:data-[state=active]:bg-slate-900 dark:data-[state=active]:text-white data-[state=active]:shadow-sm">Lineage</TabsTrigger>
               </TabsList>
               
               {/* 1. SUMMARY TAB */}

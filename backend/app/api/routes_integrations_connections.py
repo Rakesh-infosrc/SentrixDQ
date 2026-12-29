@@ -1690,6 +1690,8 @@ def put_scope(
     if not scope:
         raise HTTPException(status_code=404, detail="Connection not found.")
 
+    _clear_cached_discovery_list(datasource, connection_id)
+
     try:
         from app.services.cache.metadata import get_metadata_cache_service
 

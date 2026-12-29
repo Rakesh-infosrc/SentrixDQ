@@ -436,6 +436,7 @@ function ConnectionScopeTree({
       try {
         sessionStorage.removeItem("dq_visible_tables_cache_v1");
         sessionStorage.removeItem("dq_catalog_tables_cache_v1");
+        sessionStorage.removeItem("dq_configured_tables_cache_v1");
         localStorage.removeItem("dq_connections_cache_v1");
         localStorage.removeItem("dq_connections_cache_ts_v1");
       } catch {
@@ -462,6 +463,8 @@ function ConnectionScopeTree({
         queryClient.invalidateQueries({ queryKey: ["visible_tables"] }),
         queryClient.invalidateQueries({ queryKey: ["catalog_tables"] }),
         queryClient.invalidateQueries({ queryKey: ["catalog-summary"] }),
+        queryClient.invalidateQueries({ queryKey: ["tables_list"] }),
+        queryClient.invalidateQueries({ queryKey: ["dashboard-summary"] }),
         refreshConnections(datasource),
       ]);
       onRefresh();
