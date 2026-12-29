@@ -180,6 +180,8 @@ def load_table_config(datasource: DatasourceType | str, table_name: str, connect
                 pass
 
         item = get_config_store().get_table_config(env, ds_val, table_name, connection_id=connection_id)
+        if (not item or not isinstance(item.get("config_json"), dict)) and connection_id:
+            item = get_config_store().get_table_config(env, ds_val, table_name, connection_id=None)
         if not item or not isinstance(item.get("config_json"), dict):
             return None
         cfg_dict = item["config_json"]
@@ -217,6 +219,9 @@ def save_table_config(cfg: TableConfig) -> None:
                     connection_id=getattr(cfg, "connection_id", None),
                     branch=active_branch,
                 )
+                from app.services.platform.metadata_cache import invalidate_prefix
+
+                invalidate_prefix("table_config", (env, cfg.datasource.value, cfg.table_name))
                 return
         except Exception as exc:
             import logging
@@ -242,6 +247,9 @@ def save_table_config(cfg: TableConfig) -> None:
             )
     except Exception:
         pass
+    from app.services.platform.metadata_cache import invalidate_prefix
+
+    invalidate_prefix("table_config", (env, cfg.datasource.value, cfg.table_name))
 
 
 def delete_config(datasource: DatasourceType, table_name: str) -> None:

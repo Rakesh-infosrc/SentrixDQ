@@ -2945,17 +2945,17 @@ def upload_table_config(
 
     _stamp_missing_rule_creators(cfg, current_user.username)
 
-    # Persist in config store (increments version)
+    # Persist in config store / active Lakebase branch
     try:
-        stored_item = get_config_store().upsert_table_config(env, body.datasource.value, body.table_name, cfg.model_dump(mode="json"))
+        save_table_config(cfg)
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store config.", "error": str(e)})
 
     return {
         "status": "success",
         "message": "Config saved." + (" Rules merged with existing (duplicates skipped)." if body.merge else ""),
-        "version": stored_item.get("version") if isinstance(stored_item, dict) else None,
-        "updated_at": stored_item.get("updated_at") if isinstance(stored_item, dict) else None,
+        "version": None,
+        "updated_at": None,
     }
 
 
@@ -2967,11 +2967,9 @@ def get_table_config(
     current_user: User = Depends(get_current_user)
 ) -> dict[str, Any]:
 
-    env = get_settings().environment.value
-    item = get_config_store().get_table_config(env, datasource.value, table_name)
-    if not item or not isinstance(item.get("config_json"), dict):
+    cfg = load_table_config(datasource, table_name, connection_id=_normalize_connection_id(connection_id))
+    if not cfg:
         raise HTTPException(status_code=404, detail="Config not found.")
-    cfg = validate_table_config(item["config_json"])
     
     # Scope isolation
     if not RbacScopeService.is_super_admin(current_user):
@@ -2998,9 +2996,9 @@ def get_table_config(
     payload["rules"] = _dq_rules_with_editable_metadata(current_user, cfg.rules)
     return {
         **payload,
-        "version": item.get("version"),
-        "updated_at": item.get("updated_at"),
-        "updated_by": item.get("updated_by"),
+        "version": None,
+        "updated_at": None,
+        "updated_by": None,
     }
 
 
@@ -3012,17 +3010,9 @@ def list_rules(
     current_user: User = Depends(get_current_user)
 ) -> dict[str, Any]:
     connection_id = _normalize_connection_id(connection_id)
-    env = get_settings().environment.value
-    item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
-
-    # Fallback: if not found with connection_id, try without (handles connection_id mismatch)
-    if not item or not isinstance(item.get("config_json"), dict):
-        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=None)
-
-    if not item or not isinstance(item.get("config_json"), dict):
+    cfg = load_table_config(datasource, table_name, connection_id=connection_id)
+    if not cfg:
         raise HTTPException(status_code=404, detail="Config not found.")
-
-    cfg = validate_table_config(item["config_json"])
 
     # Scope isolation: Check if user is allowed to access this table/datasource
     if not RbacScopeService.is_super_admin(current_user):
@@ -3049,8 +3039,8 @@ def list_rules(
         "table_name": cfg.table_name,
         "datasource": cfg.datasource.value,
         "connection_id": cfg.connection_id,
-        "version": item.get("version"),
-        "updated_at": item.get("updated_at"),
+        "version": None,
+        "updated_at": None,
         "rules": _dq_rules_with_editable_metadata(current_user, cfg.rules),
     }
 
@@ -3092,11 +3082,11 @@ def add_rules_batch(
 
     env = get_settings().environment.value
     cid = _normalize_connection_id(request.connection_id)
-    item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=cid)
+    existing_cfg = load_table_config(datasource, table_name, connection_id=cid)
 
     # Resolve connection_id for authorization
-    if not cid and item and isinstance(item.get("config_json"), dict):
-        cid = item["config_json"].get("connection_id")
+    if not cid and existing_cfg and existing_cfg.connection_id:
+        cid = existing_cfg.connection_id
     
     # Scope isolation: Check if user is allowed to access this table/datasource
     if not RbacScopeService.is_super_admin(current_user):
@@ -3154,7 +3144,7 @@ def add_rules_batch(
     id_pool = collect_all_rule_ids_in_env(env)
     rules_to_add = prepare_rules_for_create(rules_to_add, source="manual", existing_ids=id_pool)
 
-    if not item or not isinstance(item.get("config_json"), dict):
+    if not existing_cfg:
         # No config yet: create minimal config with these rules
         cfg = TableConfig(
             table_name=table_name,
@@ -3164,7 +3154,7 @@ def add_rules_batch(
             rules=rules_to_add,
         )
         try:
-            get_config_store().upsert_table_config(env, datasource.value, table_name, cfg.model_dump(mode="json"))
+            save_table_config(cfg)
         except Exception as e:
             raise HTTPException(
                 status_code=500,
@@ -3172,10 +3162,7 @@ def add_rules_batch(
             )
         return {"status": "success", "count": len(rules_to_add)}
 
-    try:
-        cfg = validate_table_config(item["config_json"])
-    except ValueError as e:
-        raise HTTPException(status_code=422, detail=_clean_schema_error(str(e)))
+    cfg = existing_cfg
 
     existing_ids = collect_all_rule_ids_in_env(env)
     rules_to_add = prepare_rules_for_create(rules_to_add, source="manual", existing_ids=existing_ids)
@@ -3187,7 +3174,7 @@ def add_rules_batch(
         cfg = upsert_rule(cfg, rule)
 
     try:
-        get_config_store().upsert_table_config(env, datasource.value, table_name, cfg.model_dump(mode="json"))
+        save_table_config(cfg)
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store updated config.", "error": str(e)})
 
@@ -3249,12 +3236,10 @@ def add_rule(
 
     from app.services.rule_identity_service import assign_rule_identity, collect_all_rule_ids_in_env
 
-    # Re-fetch item with fallback (connection_id mismatch protection)
-    item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
-    if not item or not isinstance(item.get("config_json"), dict):
-        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=None)
+    # Re-fetch cfg with fallback (connection_id mismatch protection)
+    cfg = load_table_config(datasource, table_name, connection_id=connection_id)
 
-    if not item or not isinstance(item.get("config_json"), dict):
+    if not cfg:
         # No config yet (e.g. table only discovered via API): create minimal config with this rule
         id_pool = collect_all_rule_ids_in_env(env)
         rule = assign_rule_identity(rule, source="manual", existing_ids=id_pool, is_new=True)
@@ -3266,15 +3251,13 @@ def add_rule(
             rules=[rule],
         )
         try:
-            get_config_store().upsert_table_config(env, datasource.value, table_name, cfg.model_dump(mode="json"))
+            save_table_config(cfg)
         except Exception as e:
             raise HTTPException(
                 status_code=500,
                 detail={"message": "Failed to create table config.", "error": str(e)},
             )
         return {"status": "success", "rule": rule.model_dump(mode="json")}
-
-    cfg = validate_table_config(item["config_json"])
 
     existing_ids = collect_all_rule_ids_in_env(env)
     rule = assign_rule_identity(rule, source="manual", existing_ids=existing_ids, is_new=True)
@@ -3287,7 +3270,7 @@ def add_rule(
         new_cfg.connection_id = connection_id
         
     try:
-        get_config_store().upsert_table_config(env, datasource.value, table_name, new_cfg.model_dump(mode="json"))
+        save_table_config(new_cfg)
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store updated config.", "error": str(e)})
     return {"status": "success", "rule": rule.model_dump(mode="json")}
@@ -3311,14 +3294,9 @@ def update_rule(
         resource_id=rule_id,
         details={"table": table_name, "datasource": datasource.value}
     )
-    env = get_settings().environment.value
-    item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
-    # Fallback: try without connection_id if not found (handles mismatch)
-    if not item or not isinstance(item.get("config_json"), dict):
-        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=None)
-    if not item or not isinstance(item.get("config_json"), dict):
+    cfg = load_table_config(datasource, table_name, connection_id=connection_id)
+    if not cfg:
         raise HTTPException(status_code=404, detail="Config not found.")
-    cfg = validate_table_config(item["config_json"])
 
     # Scope isolation: Check if user is allowed to access this table/datasource
     if not RbacScopeService.is_super_admin(current_user):
@@ -3363,13 +3341,7 @@ def update_rule(
             new_cfg.connection_id = connection_id
         updated_rule = next((r for r in new_cfg.rules if r.rule_id == rule_id), rule)
 
-        get_config_store().upsert_table_config(
-            env,
-            datasource.value,
-            table_name,
-            new_cfg.model_dump(mode="json"),
-            rule_ids_to_sync=[rule_id],
-        )
+        save_table_config(new_cfg)
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store updated config.", "error": str(e)})
     return {"status": "success", "rule": updated_rule.model_dump(mode="json")}
@@ -3393,13 +3365,9 @@ def toggle_rule_enabled(
         resource_id=rule_id,
         details={"enabled": body.enabled, "table": table_name}
     )
-    env = get_settings().environment.value
-    item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
-    if not item or not isinstance(item.get("config_json"), dict):
-        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=None)
-    if not item or not isinstance(item.get("config_json"), dict):
+    cfg = load_table_config(datasource, table_name, connection_id=connection_id)
+    if not cfg:
         raise HTTPException(status_code=404, detail="Config not found.")
-    cfg = validate_table_config(item["config_json"])
 
     # Scope isolation: Check if user is allowed to access this table/datasource
     if not RbacScopeService.is_super_admin(current_user):
@@ -3435,13 +3403,7 @@ def toggle_rule_enabled(
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
     try:
-        get_config_store().upsert_table_config(
-            env,
-            datasource.value,
-            table_name,
-            new_cfg.model_dump(mode="json"),
-            rule_ids_to_sync=[rule_id],
-        )
+        save_table_config(new_cfg)
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store updated config.", "error": str(e)})
     toggled = next((r for r in new_cfg.rules if r.rule_id == rule_id), None)
@@ -3473,13 +3435,9 @@ def set_rule_lifecycle_status(
         resource_id=rule_id,
         details={"lifecycle_status": body.lifecycle_status, "table": table_name},
     )
-    env = get_settings().environment.value
-    item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
-    if not item or not isinstance(item.get("config_json"), dict):
-        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=None)
-    if not item or not isinstance(item.get("config_json"), dict):
+    cfg = load_table_config(datasource, table_name, connection_id=connection_id)
+    if not cfg:
         raise HTTPException(status_code=404, detail="Config not found.")
-    cfg = validate_table_config(item["config_json"])
 
     if not RbacScopeService.is_super_admin(current_user):
         connection_name = None
@@ -3514,13 +3472,7 @@ def set_rule_lifecycle_status(
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
     try:
-        get_config_store().upsert_table_config(
-            env,
-            datasource.value,
-            table_name,
-            new_cfg.model_dump(mode="json"),
-            rule_ids_to_sync=[rule_id],
-        )
+        save_table_config(new_cfg)
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store updated config.", "error": str(e)})
     updated = next((r for r in new_cfg.rules if r.rule_id == rule_id), None)
@@ -3550,13 +3502,9 @@ def remove_rule(
         resource_id=rule_id,
         details={"table": table_name}
     )
-    env = get_settings().environment.value
-    item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=connection_id)
-    if not item or not isinstance(item.get("config_json"), dict):
-        item = get_config_store().get_table_config(env, datasource.value, table_name, connection_id=None)
-    if not item or not isinstance(item.get("config_json"), dict):
+    cfg = load_table_config(datasource, table_name, connection_id=connection_id)
+    if not cfg:
         raise HTTPException(status_code=404, detail="Config not found.")
-    cfg = validate_table_config(item["config_json"])
 
     # Scope isolation: Check if user is allowed to access this table/datasource
     if not RbacScopeService.is_super_admin(current_user):
@@ -3592,7 +3540,7 @@ def remove_rule(
     except KeyError as e:
         raise HTTPException(status_code=404, detail=str(e))
     try:
-        get_config_store().upsert_table_config(env, datasource.value, table_name, new_cfg.model_dump(mode="json"))
+        save_table_config(new_cfg)
     except Exception as e:
         raise HTTPException(status_code=500, detail={"message": "Failed to store updated config.", "error": str(e)})
     return {"status": "success", "rule_id": rule_id}
