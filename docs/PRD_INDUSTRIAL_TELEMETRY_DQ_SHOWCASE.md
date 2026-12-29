@@ -29,7 +29,7 @@ This PRD defines the requirements for building a **reproducible, self-contained 
 - **Realistic Multi-Layer Replica:** Provide Bronze (raw sensor telemetry & waveforms), Silver (SCD Type 2 asset & policy dimensions), Gold (ML feature snapshots & signal mappings), and Advisory (model recommendation queue) Delta tables.
 - **Deterministic Defect Injection:** Support single-command switching between a **Clean Baseline** (`--mode healthy`), **Multi-Failure Incident Simulation** (`--mode inject-incidents`), and **Clean Recovery** (`--mode reset`) for repeatable live demos and automated tests.
 - **Full SentrixDQ Showcase Coverage:** Exercise Live Profiling, ODCS Data Contracts, Extended IoT/SCD2 SQL Rules, Inline Quarantine & Delta DLQ Materialization, AWS EMR PySpark Export, Schema Drift & Lineage Blast Radius, Grouped Anomaly Detection (`baseline_by`), `fail_pipeline` Circuit Breakers, Cooldown Alerting, and Incident V2 workflows.
-- **Zero Custom Metastore Privilege Blockers:** Run cleanly inside an existing writable Unity Catalog catalog (e.g., `workspace.industrial_telemetry_poc`) without requiring top-level `CREATE CATALOG` metastore admin grants.
+- **Zero Custom Metastore Privilege Blockers:** Run cleanly inside an existing writable Unity Catalog catalog (e.g., `industrial_telemetry.industrial_telemetry_poc`) without requiring top-level `CREATE CATALOG` metastore admin grants.
 
 ### 2.2 Non-Goals
 - Does **not** run live FFT signal processing, binary packet deserialization, or real ML model training—those remain in compute pipelines while SentrixDQ governs inputs and outputs.
@@ -192,13 +192,13 @@ erDiagram
   - `sensor_telemetry_readings`: 35 rows injected with `vibration_peak_g = 32767.0`, 15 rows with `collection_time = NOW() + 48 HOURS`, 20 rows with `poll_interval_ms = -5` or `950000`, and 15 rows with `equipment_type = NULL`.
   - `waveform_capture_events`: 12 rows injected with `raw_samples = []` (empty array).
 - **SentrixDQ Solution Requirements:**
-  1. Run native rules from [extended_sql_checks.py](file:///d:/KCF/LakeBase_poc/DQ-databricks-main/backend/app/services/execution/extended_sql_checks.py):
+  1. Run native rules from [extended_sql_checks.py](../backend/app/services/execution/extended_sql_checks.py):
      - `expect_scalar_sentinel_absent` (`column="vibration_peak_g"`, `sentinel_value=32767`)
      - `expect_column_values_not_in_future` (`column="collection_time"`, `tolerance_minutes=60`)
      - `expect_column_values_to_be_between` (`column="poll_interval_ms"`, `min_value=1`, `max_value=600000`)
      - `expect_column_values_to_not_be_null` (`column="equipment_type"`)
      - `expect_array_elements_valid` (`column="raw_samples"`, `min_length=1`)
-  2. Call **Quarantine Split** (`POST /tables/databricks/{table}/quarantine/run` in [quarantine_service.py](file:///d:/KCF/LakeBase_poc/DQ-databricks-main/backend/app/services/quarantine_service.py)) to write failing rows into `sensor_telemetry_readings_quarantine` with `_dq_errors` and `_dq_checked_at`.
+  2. Call **Quarantine Split** (`POST /tables/databricks/{table}/quarantine/run` in [quarantine_service.py](../backend/app/services/quarantine_service.py)) to write failing rows into `sensor_telemetry_readings_quarantine` with `_dq_errors` and `_dq_checked_at`.
   3. Export a standalone AWS EMR Serverless PySpark pipeline (`GET /tables/databricks/{table}/export/pyspark`).
 - **Acceptance Criteria:**
   - `quarantined_rows` exactly equals the injected bad row count (`85` telemetry rows, `12` waveform rows) with zero false-quarantined healthy rows.
@@ -227,9 +227,9 @@ erDiagram
   - Recreate/alter `model_advisory_queue` batch with column `severity_tier` replaced/renamed, 8 rows missing `model_version`, and invalid `severity_tier = 'urgent_v2'`.
   - Remove 2 active signal keys from `signal_display_map`.
 - **SentrixDQ Solution Requirements:**
-  1. Import `model_advisory_queue.odcs.yaml` via **ODCS Contract Importer** (`POST /contracts/odcs/import` in [odcs_contract_service.py](file:///d:/KCF/LakeBase_poc/DQ-databricks-main/backend/app/services/odcs_contract_service.py)), auto-generating enum, non-null, and latency SLA rules.
-  2. Register lineage graph edges (`sensor_telemetry_readings` → `ml_feature_snapshots` → `model_advisory_queue`; `asset_topology_dim` → `model_advisory_queue`) via [routes_lineage.py](file:///d:/KCF/LakeBase_poc/DQ-databricks-main/backend/app/api/routes_lineage.py).
-  3. Run **Schema Drift Detection** (`POST /schema-drift/{datasource}/{table}` in [advanced_dq_insights.py](file:///d:/KCF/LakeBase_poc/DQ-databricks-main/backend/app/services/advanced_dq_insights.py)).
+  1. Import `model_advisory_queue.odcs.yaml` via **ODCS Contract Importer** (`POST /contracts/odcs/import` in [odcs_contract_service.py](../backend/app/services/odcs_contract_service.py)), auto-generating enum, non-null, and latency SLA rules.
+  2. Register lineage graph edges (`sensor_telemetry_readings` → `ml_feature_snapshots` → `model_advisory_queue`; `asset_topology_dim` → `model_advisory_queue`) via [routes_lineage.py](../backend/app/api/routes_lineage.py).
+  3. Run **Schema Drift Detection** (`POST /schema-drift/{datasource}/{table}` in [advanced_dq_insights.py](../backend/app/services/advanced_dq_insights.py)).
 - **Acceptance Criteria:**
   - Drift check explicitly lists removed/added/changed columns and maps them to broken rules and downstream blast-radius impact.
 
@@ -242,7 +242,7 @@ erDiagram
   - Omit telemetry rows for sensor points `SP-0010`..`SP-0018` across a 4-hour gap while keeping the remaining fleet active (so total table row count still looks "mostly normal"), and hold `model_advisory_queue` stale past its 60-minute SLA.
 - **SentrixDQ Solution Requirements:**
   1. Execute `expect_data_freshness` (`max_age_minutes=30`), `expect_data_fresh_per_time_window`, and `expect_no_time_series_gaps` (`group_col="sensor_point_id"`, `time_col="collection_time"`, `max_gap_minutes=60`).
-  2. Configure a `fail_pipeline` circuit breaker (`condition="dq_score < 95 or error_rules > 0"`, `cooldown_minutes=15`, `on_status_change_only=true`) in [actions_engine.py](file:///d:/KCF/LakeBase_poc/DQ-databricks-main/backend/app/services/actions_engine.py).
+  2. Configure a `fail_pipeline` circuit breaker (`condition="dq_score < 95 or error_rules > 0"`, `cooldown_minutes=15`, `on_status_change_only=true`) in [actions_engine.py](../backend/app/services/actions_engine.py).
   3. Evaluate Gate via `POST /actions/gate/{datasource}/{table}`.
 - **Acceptance Criteria:**
   - Gap check flags `SP-0010`..`SP-0018` specifically despite healthy fleet volume elsewhere.
@@ -257,7 +257,7 @@ erDiagram
   - Healthy pumps continue operating cleanly around `3.8g`.
   - Compressor `SP-0088` experiences a sudden mounting shift: `bias_offset_g` jumps from `0.02` to `0.65` and `velocity_rms_mms` triples from `0.9` to `2.8` (still well below normal pump levels!).
 - **SentrixDQ Solution Requirements:**
-  1. Run `POST /tables/databricks/{ml_feature_snapshots}/anomalies/detect` ([row_anomaly_service.py](file:///d:/KCF/LakeBase_poc/DQ-databricks-main/backend/app/services/row_anomaly_service.py)) with:
+  1. Run `POST /tables/databricks/{ml_feature_snapshots}/anomalies/detect` ([row_anomaly_service.py](../backend/app/services/row_anomaly_service.py)) with:
      - `baseline_by = ["equipment_type", "sensor_role"]`
      - `baseline_over_time = "collection_time"`
      - `columns = ["vibration_peak_g", "velocity_rms_mms", "bias_offset_g", "housing_temp_c"]`
@@ -270,8 +270,8 @@ erDiagram
 
 - **Layman Problem:** Engineers bounce across separate query consoles to inspect schemas, write rules manually, and track fixes in ad-hoc chat threads with no audit history.
 - **SentrixDQ Solution Requirements:**
-  1. Run **Live Warehouse Profiler** (`POST /rules/profile-live/{datasource}/{table}` in [live_profiler_service.py](file:///d:/KCF/LakeBase_poc/DQ-databricks-main/backend/app/services/live_profiler_service.py)) directly against Databricks Delta tables—auto-proposing rules for sentinel spikes, timestamps, nulls, and SCD2 keys with zero CSV export.
-  2. Create and manage **Incident V2** records ([routes_incidents.py](file:///d:/KCF/LakeBase_poc/DQ-databricks-main/backend/app/api/routes_incidents.py)) tied to the chaos batch, assign an owner, transition status (`OPEN` → `INVESTIGATING` → `RESOLVED`) after clean re-seed, and view trend scorecards on the Dashboard.
+  1. Run **Live Warehouse Profiler** (`POST /rules/profile-live/{datasource}/{table}` in [live_profiler_service.py](../backend/app/services/live_profiler_service.py)) directly against Databricks Delta tables—auto-proposing rules for sentinel spikes, timestamps, nulls, and SCD2 keys with zero CSV export.
+  2. Create and manage **Incident V2** records ([routes_incidents.py](../backend/app/api/routes_incidents.py)) tied to the chaos batch, assign an owner, transition status (`OPEN` → `INVESTIGATING` → `RESOLVED`) after clean re-seed, and view trend scorecards on the Dashboard.
 
 ---
 
@@ -282,7 +282,7 @@ erDiagram
 | **Zero Sensitive Leakage** | Automated CI/test check asserts none of the forbidden proprietary/client strings appear anywhere in the generator, seed rows, contracts, or docs. |
 | **Determinism & Idempotency** | Using a fixed random seed (`seed=42`), `--mode healthy`, `--mode inject-incidents`, and `--mode reset` always produce exact reproducible row counts and failure signatures. |
 | **Runtime Speed** | Full seed generation takes under 90 seconds on a Databricks Starter/2XS SQL Warehouse; live demo rule + quarantine + gate pass runs in under 20 seconds. |
-| **Permission Safety** | Targets a configurable `<catalog>.<schema>` (default `workspace.industrial_telemetry_poc`) so it works on Databricks Free Edition and enterprise Unity Catalog alike without metastore-admin rights. |
+| **Permission Safety** | Targets a configurable `<catalog>.<schema>` (default `industrial_telemetry.industrial_telemetry_poc`) so it works on Databricks Free Edition and enterprise Unity Catalog alike without metastore-admin rights. |
 | **Zero Production Disruption** | Showcase runs strictly inside its isolated schema and leaves `sentrixdq` control-plane metadata/Lakebase projects untouched except for showcase table entries that can be cleanly toggled in scope. |
 
 ---
@@ -301,5 +301,5 @@ erDiagram
 ## 9. Implementation Sign-Off Prerequisites
 
 Before M1–M4 code generation begins, confirm:
-1. **Target Databricks Catalog & Schema:** e.g., `workspace.industrial_telemetry_poc` (or specify an existing catalog with `CREATE SCHEMA` / `CREATE TABLE` permission).
+1. **Target Databricks Catalog & Schema:** e.g., `industrial_telemetry.industrial_telemetry_poc` (or specify an existing catalog with `CREATE SCHEMA` / `CREATE TABLE` permission).
 2. **Optional Secondary Engine Demo:** Confirm whether Databricks Delta-only is sufficient for v1 of the showcase, or whether to also seed a mirror lookup table in PostgreSQL / Lakebase for multi-engine comparison.

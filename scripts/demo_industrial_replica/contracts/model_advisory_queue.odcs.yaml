@@ -1,0 +1,52 @@
+apiVersion: v3.0.0
+kind: DataContract
+id: industrial-advisory-queue-v1
+name: Model Advisory Queue Contract
+version: "1.0.0"
+status: active
+description:
+  purpose: Contractual guarantees between upstream predictive fault detection models and downstream operational issue dispatch.
+schema:
+  - name: model_advisory_queue
+    physicalType: table
+    description: Streaming model fault recommendations awaiting issue dispatch.
+    properties:
+      - name: advisory_id
+        logicalType: string
+        required: true
+        unique: true
+      - name: advisory_scope
+        logicalType: string
+        required: true
+        enum: ["sensor_point", "asset", "assembly"]
+      - name: asset_id
+        logicalType: string
+        required: true
+      - name: sensor_point_id
+        logicalType: string
+        required: true
+      - name: health_status
+        logicalType: string
+        required: true
+        enum: ["healthy", "degraded", "unhealthy"]
+      - name: severity_tier
+        logicalType: string
+        required: true
+        enum: ["low", "moderate", "severe"]
+      - name: fault_category
+        logicalType: string
+        required: true
+      - name: model_version
+        logicalType: string
+        required: true
+      - name: leading_signals
+        logicalType: string
+        required: true
+      - name: assessed_at_utc
+        logicalType: timestamp
+        required: true
+slaProperties:
+  - property: latency
+    value: 60
+    unit: minutes
+    element: model_advisory_queue.assessed_at_utc

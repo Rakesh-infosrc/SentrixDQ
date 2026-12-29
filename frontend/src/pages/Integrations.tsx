@@ -276,6 +276,7 @@ function ConnectionScopeTree({
   footerActions?: React.ReactNode;
 }) {
   const queryClient = useQueryClient();
+  const { selectedTable, setSelectedTable, refreshConnections } = useConnectionContext();
   const [scopeEnabled, setScopeEnabled] = React.useState(connection.scope_enabled ?? true);
   const [allowedDatabases, setAllowedDatabases] = React.useState<string[]>(connection.allowed_databases ?? []);
   const [allowedSchemas, setAllowedSchemas] = React.useState<string[]>(connection.allowed_schemas ?? []);
@@ -319,19 +320,35 @@ function ConnectionScopeTree({
       getScope(datasource, connection.id),
     ]).then(([dbResult, scopeResult]) => {
       if (cancelled) return;
+      const liveDbs = dbResult.status === "fulfilled" ? (dbResult.value.databases ?? []) : null;
+      const liveDbSet = liveDbs ? new Set(liveDbs.map((d) => d.toLowerCase())) : null;
+
       if (scopeResult.status === "fulfilled" && scopeResult.value) {
+        const rawDbs = scopeResult.value.allowed_databases ?? [];
+        const rawSchemas = scopeResult.value.allowed_schemas ?? [];
+        const rawTables = scopeResult.value.allowed_tables ?? [];
         setScopeEnabled(scopeResult.value.scope_enabled ?? true);
-        setAllowedDatabases(scopeResult.value.allowed_databases ?? []);
-        setAllowedSchemas(scopeResult.value.allowed_schemas ?? []);
-        setAllowedTables(scopeResult.value.allowed_tables ?? []);
+        setAllowedDatabases(
+          liveDbSet ? rawDbs.filter((d) => liveDbSet.has(d.toLowerCase())) : rawDbs,
+        );
+        setAllowedSchemas(
+          liveDbSet
+            ? rawSchemas.filter((s) => liveDbSet.has(String(s).split(".")[0]?.toLowerCase() ?? ""))
+            : rawSchemas,
+        );
+        setAllowedTables(
+          liveDbSet
+            ? rawTables.filter((t) => liveDbSet.has(String(t).split(".")[0]?.toLowerCase() ?? ""))
+            : rawTables,
+        );
       }
-      if (dbResult.status === "fulfilled") {
-        setDatabases(dbResult.value.databases ?? []);
+      if (liveDbs) {
+        setDatabases(liveDbs);
         setSchemasByDb({});
         setTablesBySchema({});
       } else {
         setDatabases([]);
-        setScopeError(String(dbResult.reason));
+        setScopeError(String(dbResult.status === "rejected" ? dbResult.reason : "Failed to load catalogs"));
       }
     }).finally(() => {
       if (!cancelled) setScopeDatabasesLoading(false);
@@ -393,20 +410,64 @@ function ConnectionScopeTree({
   const handleSaveScope = async () => {
     setScopeLoading(true);
     try {
+      const liveDbSet = databases.length ? new Set(databases.map((d) => d.toLowerCase())) : null;
+      const cleanDatabases = liveDbSet
+        ? allowedDatabases.filter((d) => liveDbSet.has(d.toLowerCase()))
+        : allowedDatabases;
+      const cleanSchemas = liveDbSet
+        ? allowedSchemas.filter((s) => liveDbSet.has(String(s).split(".")[0]?.toLowerCase() ?? ""))
+        : allowedSchemas;
+      const cleanTables = liveDbSet
+        ? allowedTables.filter((t) => liveDbSet.has(String(t).split(".")[0]?.toLowerCase() ?? ""))
+        : allowedTables;
+
+      setAllowedDatabases(cleanDatabases);
+      setAllowedSchemas(cleanSchemas);
+      setAllowedTables(cleanTables);
+
       await saveScope(datasource, connection.id, {
         scope_enabled: scopeEnabled,
-        allowed_databases: allowedDatabases,
-        allowed_schemas: allowedSchemas,
-        allowed_tables: allowedTables,
+        allowed_databases: cleanDatabases,
+        allowed_schemas: cleanSchemas,
+        allowed_tables: cleanTables,
         allowed_dashboards: [],
       });
-      void queryClient.invalidateQueries({ queryKey: ["visible_tables", datasource, connection.id] });
-      void queryClient.invalidateQueries({ queryKey: ["catalog_tables"] });
-      void queryClient.invalidateQueries({ queryKey: ["catalog-summary"] });
+
+      try {
+        sessionStorage.removeItem("dq_visible_tables_cache_v1");
+        sessionStorage.removeItem("dq_catalog_tables_cache_v1");
+        localStorage.removeItem("dq_connections_cache_v1");
+        localStorage.removeItem("dq_connections_cache_ts_v1");
+      } catch {
+        /* ignore storage errors */
+      }
+
+      if (selectedTable && scopeEnabled) {
+        const parts = selectedTable.split(".").map((p) => p.toLowerCase());
+        const cat = parts[0] ?? "";
+        const sch = parts.length >= 2 ? `${parts[0]}.${parts[1]}` : "";
+        const tbl = selectedTable.toLowerCase();
+        const hasAnyScope = cleanDatabases.length > 0 || cleanSchemas.length > 0 || cleanTables.length > 0;
+        const inScope =
+          !hasAnyScope ||
+          cleanDatabases.some((d) => d.toLowerCase() === cat) ||
+          cleanSchemas.some((s) => s.toLowerCase() === sch) ||
+          cleanTables.some((t) => t.toLowerCase() === tbl);
+        if (!inScope) {
+          setSelectedTable(null);
+        }
+      }
+
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ["visible_tables"] }),
+        queryClient.invalidateQueries({ queryKey: ["catalog_tables"] }),
+        queryClient.invalidateQueries({ queryKey: ["catalog-summary"] }),
+        refreshConnections(datasource),
+      ]);
       onRefresh();
       toast({
         title: "Scope saved",
-        description: "Asset Catalog and Rules will now show only your selected catalogs, schemas, and tables.",
+        description: "Asset Catalog and header scope now reflect your selected catalogs, schemas, and tables.",
       });
     } catch (e) {
       toast({ title: "Scope save failed", description: String(e), variant: "destructive" });
@@ -577,6 +638,20 @@ function ConnectionScopeTree({
         <Button size="sm" onClick={handleSaveScope} disabled={scopeLoading}>
           {scopeLoading ? "Saving..." : "Save Scope"}
         </Button>
+        {(allowedDatabases.length > 0 || allowedSchemas.length > 0 || allowedTables.length > 0) && (
+          <Button
+            size="sm"
+            variant="outline"
+            disabled={scopeLoading}
+            onClick={() => {
+              setAllowedDatabases([]);
+              setAllowedSchemas([]);
+              setAllowedTables([]);
+            }}
+          >
+            Clear All
+          </Button>
+        )}
         {onPreviewVisibleTables ? (
           <Button size="sm" variant="outline" onClick={onPreviewVisibleTables}>
             Preview visible tables
