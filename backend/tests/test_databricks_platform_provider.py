@@ -62,9 +62,45 @@ def test_provisioner_emits_catalog_schema_table_and_volume_statements():
     from app.providers.databricks.ddl import PRODUCT_SCHEMAS, PRODUCT_VOLUMES, product_table_specs
     from app.providers.databricks.provisioner import DatabricksProvisioner
 
+    class FakeCursor:
+        def __init__(self, statements: list[str]):
+            self._statements = statements
+            self._last_rows: list[tuple[object, ...]] = []
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def execute(self, statement, parameters=None):
+            self._statements.append(statement)
+            self._last_rows = []
+            if statement.startswith("USE CATALOG "):
+                raise RuntimeError("Catalog does not exist yet")
+
+        def fetchall(self):
+            return list(self._last_rows)
+
+    class FakeConnection:
+        def __init__(self, statements: list[str]):
+            self._statements = statements
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, exc_type, exc, tb):
+            return False
+
+        def cursor(self):
+            return FakeCursor(self._statements)
+
     class FakeClient:
         def __init__(self):
             self.statements: list[str] = []
+
+        def connect(self):
+            return FakeConnection(self.statements)
 
         def execute(self, statement, parameters=None):
             self.statements.append(statement)
@@ -102,9 +138,9 @@ def test_product_table_specs_covers_slim_product_tabs():
     assert ("config", "schedules") in tables
     assert ("results", "table_runs") in tables
     assert ("snapshots", "widget_snapshots") in tables
+    assert ("catalog", "assets") in tables
     assert ("control", "teams") not in tables
     assert ("results", "incidents") not in tables
-    assert ("catalog", "assets") not in tables
 
 
 def test_connection_credential_provisioning_uses_saved_payload(monkeypatch):
