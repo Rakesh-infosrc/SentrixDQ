@@ -228,9 +228,22 @@ def create_app() -> FastAPI:
 
     @app.get("/favicon.ico", include_in_schema=False, response_model=None)
     def favicon():
+        from pathlib import Path
+
+        ico_asset = Path(__file__).resolve().parent / "assets" / "sentrixdq-favicon.ico"
+        if ico_asset.exists():
+            return FileResponse(
+                ico_asset,
+                media_type="image/x-icon",
+                headers={"Cache-Control": "no-cache, must-revalidate"},
+            )
         svg_path = frontend_dist / "sentrixdq-logo.svg"
         if svg_path.exists():
-            return FileResponse(svg_path, media_type="image/svg+xml", headers={"Cache-Control": "no-cache, must-revalidate"})
+            return FileResponse(
+                svg_path,
+                media_type="image/svg+xml",
+                headers={"Cache-Control": "no-cache, must-revalidate"},
+            )
         return JSONResponse(status_code=404, content={"error": {"message": "Favicon not found."}})
 
     @app.get("/{full_path:path}", response_model=None)
