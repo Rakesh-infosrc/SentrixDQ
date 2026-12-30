@@ -95,13 +95,18 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     useEffect(() => {
         let cancelled = false;
         const detectWorkspaceNative = async () => {
+            const hostedDatabricksApp =
+                typeof window !== 'undefined' &&
+                window.location.hostname.endsWith('.databricksapps.com');
             try {
                 const cfg = await apiGet<{ native?: boolean }>('/workspace/config', 12_000);
-                if (!cancelled && cfg?.native) {
+                if (!cancelled && (cfg?.native || hostedDatabricksApp)) {
                     setIsWorkspaceNative(true);
                 }
             } catch {
-                /* local dev without workspace identity */
+                if (!cancelled && hostedDatabricksApp) {
+                    setIsWorkspaceNative(true);
+                }
             } finally {
                 if (!cancelled) {
                     setConfigChecked(true);
