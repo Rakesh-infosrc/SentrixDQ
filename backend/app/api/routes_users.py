@@ -14,6 +14,7 @@ from app.core.dependencies import USER_CACHE, require_admin, require_super_admin
 from app.domain.auth_models import User, UserRole
 from app.services.audit_service import audit_service
 from app.services.auth_service import AuthService
+from app.services.databricks.workspace_user_service import sync_databricks_app_user_access
 
 logger = logging.getLogger(__name__)
 
@@ -136,14 +137,17 @@ def create_user(
         allowed_dashboards=body.allowed_dashboards,
     )
     _invalidate_user_caches(user.username)
+    app_sync = sync_databricks_app_user_access(user.email, grant=True)
     audit_service.log_activity(
         user=current_user,
         action="CREATE_USER",
         resource_type="USER",
         resource_id=uid,
-        details={"username": user.username, "role": str(user.role)},
+        details={"username": user.username, "role": str(user.role), "databricks_app_sync": app_sync},
     )
-    return _sanitize_user(user)
+    res = _sanitize_user(user)
+    res["databricks_app_sync"] = app_sync
+    return res
 
 
 @router.patch("/users/{user_id}")
@@ -177,6 +181,9 @@ def update_user(
     if updates:
         repo.update_user(user_id, updates)
 
+    if "is_active" in updates and raw_doc.get("email"):
+        sync_databricks_app_user_access(str(raw_doc["email"]), grant=bool(updates["is_active"]))
+
     _invalidate_user_caches(raw_doc.get("username"))
     updated = repo.get_user_by_username(str(raw_doc.get("username")))
     audit_service.log_activity(
@@ -203,6 +210,8 @@ def delete_user(
     if not found or not raw_doc:
         raise HTTPException(status_code=404, detail="User not found.")
     repo.delete_user(user_id)
+    if raw_doc.get("email"):
+        sync_databricks_app_user_access(str(raw_doc["email"]), grant=False)
     _invalidate_user_caches(raw_doc.get("username"))
     audit_service.log_activity(
         user=current_user,

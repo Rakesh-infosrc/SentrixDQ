@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 from uuid import uuid4
 
@@ -26,6 +27,84 @@ _WS_ADMIN_CACHE: dict[str, tuple[float, bool]] = {}
 _WS_ADMIN_TTL_SEC = 300.0
 _APP_ACL_CACHE: dict[str, tuple[float, list[dict]]] = {}
 _APP_ACL_TTL_SEC = 15.0
+_JIT_PROVISION_LOCK = threading.Lock()
+
+
+def invalidate_app_acl_cache() -> None:
+    _APP_ACL_CACHE.clear()
+
+
+def sync_databricks_app_user_access(email: str, *, grant: bool) -> dict[str, Any]:
+    """Sync a user's Databricks App `CAN_USE` permission with SentrixDQ Governance & RBAC."""
+    clean_email = str(email or "").strip()
+    if not clean_email or "@" not in clean_email or not is_workspace_identity_active():
+        return {"synced": False, "reason": "skipped"}
+
+    app_name = (os.getenv("DATABRICKS_APP_NAME") or "sentrixdq").strip()
+    invalidate_app_acl_cache()
+    try:
+        from databricks.sdk import WorkspaceClient
+
+        w = WorkspaceClient()
+        if grant:
+            w.api_client.do(
+                "PATCH",
+                f"/api/2.0/permissions/apps/{app_name}",
+                body={
+                    "access_control_list": [
+                        {"user_name": clean_email, "permission_level": "CAN_USE"}
+                    ]
+                },
+            )
+            return {"synced": True, "action": "granted", "email": clean_email}
+
+        current = w.api_client.do("GET", f"/api/2.0/permissions/apps/{app_name}")
+        acl = current.get("access_control_list") if isinstance(current, dict) else []
+        kept_entries: list[dict[str, str]] = []
+        removed = False
+        for entry in acl or []:
+            if not isinstance(entry, dict):
+                continue
+            user_name = str(entry.get("user_name") or "").strip()
+            if user_name and user_name.lower() == clean_email.lower():
+                removed = True
+                continue
+            perms = entry.get("all_permissions") or []
+            direct_perm = next(
+                (p for p in perms if isinstance(p, dict) and not p.get("inherited")),
+                None,
+            )
+            if not direct_perm:
+                continue
+            level = str(direct_perm.get("permission_level") or "").strip()
+            if not level:
+                continue
+            if user_name:
+                kept_entries.append({"user_name": user_name, "permission_level": level})
+            elif entry.get("service_principal_name"):
+                kept_entries.append(
+                    {
+                        "service_principal_name": str(entry["service_principal_name"]).strip(),
+                        "permission_level": level,
+                    }
+                )
+            elif entry.get("group_name"):
+                kept_entries.append(
+                    {
+                        "group_name": str(entry["group_name"]).strip(),
+                        "permission_level": level,
+                    }
+                )
+        if removed:
+            w.api_client.do(
+                "PUT",
+                f"/api/2.0/permissions/apps/{app_name}",
+                body={"access_control_list": kept_entries},
+            )
+        return {"synced": True, "action": "revoked" if removed else "not_present", "email": clean_email}
+    except Exception as exc:
+        logger.warning("[workspace-identity] App ACL sync (%s, grant=%s) failed: %s", clean_email, grant, exc)
+        return {"synced": False, "warning": str(exc)}
 
 
 def _get_databricks_app_acl() -> list[dict] | None:
@@ -135,10 +214,18 @@ def _session_user_from_identity(identity: dict[str, str], *, is_admin: bool = Fa
 
 def _jit_provision_user(identity: dict[str, str], *, is_admin: bool = False) -> None:
     username = identity["username"]
-    user_repo = get_user_repository()
-    if user_repo.get_user_by_username(username):
-        return
-    user = User(
+    email_lower = str(identity.get("email") or "").strip().lower()
+    with _JIT_PROVISION_LOCK:
+        user_repo = get_user_repository()
+        if user_repo.get_user_by_username(username):
+            return
+        if email_lower:
+            try:
+                if any(str(u.email or "").strip().lower() == email_lower for u in user_repo.list_users()):
+                    return
+            except Exception:
+                pass
+        user = User(
         user_id=f"user_{uuid4().hex[:12]}",
         username=username,
         email=identity.get("email") or f"{username}@workspace.local",
