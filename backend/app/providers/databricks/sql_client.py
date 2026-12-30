@@ -49,6 +49,7 @@ class _PooledConnection:
     conn: Any
     last_used: float
     pool_key: str
+    created_at: float = 0.0
 
 
 def _pool_key(server_hostname: str, http_path: str, access_token: str) -> str:
@@ -87,11 +88,13 @@ class DatabricksSqlClient:
         server_hostname: str | None = None,
         http_path: str | None = None,
         access_token: str | None = None,
+        token_provider: Any = None,
     ) -> None:
         settings = get_databricks_settings()
         self.server_hostname = server_hostname
         self.http_path = http_path
         self.access_token = access_token
+        self._token_provider = token_provider
         if not self.server_hostname and not self.http_path and not self.access_token:
             try:
                 from app.services.databricks.workspace_identity import (
@@ -104,6 +107,10 @@ class DatabricksSqlClient:
                     self.server_hostname = creds.get("server_hostname")
                     self.http_path = creds.get("http_path")
                     self.access_token = creds.get("access_token")
+                    if self._token_provider is None:
+                        self._token_provider = lambda: str(
+                            resolve_sql_credentials().get("access_token") or ""
+                        )
             except Exception:
                 pass
         self.server_hostname = self.server_hostname or settings.host
@@ -138,6 +145,14 @@ class DatabricksSqlClient:
         except Exception as exc:
             raise RuntimeError("databricks-sql-connector is required for PLATFORM=databricks") from exc
 
+        if callable(self._token_provider):
+            try:
+                fresh = self._token_provider()
+                if fresh:
+                    self.access_token = str(fresh)
+            except Exception:
+                pass
+
         WarehouseTelemetry.record_connection_opened()
         return sql.connect(
             server_hostname=self.server_hostname,
@@ -152,15 +167,24 @@ class DatabricksSqlClient:
         now = time.monotonic()
         with _POOL_LOCK:
             entry = _POOLS.get(self._pool_key)
-            if entry is not None and (now - entry.last_used) < _DEFAULT_IDLE_SEC:
+            token_stale = callable(self._token_provider) and entry is not None and (now - entry.created_at) >= 2400.0
+            if entry is not None and not token_stale and (now - entry.last_used) < _DEFAULT_IDLE_SEC:
                 try:
                     entry.last_used = now
                     return entry.conn
                 except Exception:
                     _POOLS.pop(self._pool_key, None)
+            elif entry is not None:
+                _POOLS.pop(self._pool_key, None)
+                try:
+                    entry.conn.close()
+                except Exception:
+                    pass
 
             conn = self._open_connection()
-            _POOLS[self._pool_key] = _PooledConnection(conn=conn, last_used=now, pool_key=self._pool_key)
+            _POOLS[self._pool_key] = _PooledConnection(
+                conn=conn, last_used=now, pool_key=self._pool_key, created_at=now
+            )
             return conn
 
     def _release_pooled(self, conn: Any, *, close: bool = False) -> None:

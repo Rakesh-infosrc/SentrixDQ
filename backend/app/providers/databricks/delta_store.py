@@ -84,6 +84,9 @@ class DatabricksDeltaStore:
                         server_hostname=str(creds["server_hostname"]),
                         http_path=str(creds["http_path"]),
                         access_token=str(creds["access_token"]),
+                        token_provider=lambda: str(
+                            resolve_sql_credentials(prefer_user=False).get("access_token") or ""
+                        ),
                     )
             except Exception:
                 sp_client = None
