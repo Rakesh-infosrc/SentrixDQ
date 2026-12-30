@@ -45,7 +45,7 @@ def _get_databricks_app_acl() -> list[dict] | None:
             _APP_ACL_CACHE[app_name] = (now, acl)
             return acl
     except Exception as exc:
-        logger.debug("[workspace-identity] App ACL check skipped: %s", exc)
+        logger.warning("[workspace-identity] App ACL check failed: %s", exc)
     return None
 
 
@@ -187,8 +187,10 @@ def resolve_or_provision_workspace_user(
                         u
                         for u in all_users
                         if str(u.email or "").strip().lower() == email_lower
-                        and str(u.name or "").strip()
-                        and str(u.name or "").strip().lower() != email_lower
+                        and (
+                            (str(u.name or "").strip() and str(u.name or "").strip().lower() != email_lower)
+                            or "@" not in str(u.username or "")
+                        )
                     ),
                     None,
                 )

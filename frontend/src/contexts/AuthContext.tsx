@@ -36,6 +36,8 @@ export function getUserDisplayName(user: User | null | undefined): string {
     const name = user.name?.trim();
     const email = user.email?.trim();
     const username = user.username?.trim();
+    if (name && name.toLowerCase() !== (email || '').toLowerCase()) return name;
+    if (username && !username.includes('@')) return username;
     if (name) return name;
     if (email) return email;
     return username || '';
