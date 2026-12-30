@@ -152,6 +152,27 @@ def _enforce_databricks_app_acl(request: Request, identity: dict[str, str]) -> N
     )
 
 
+def _has_app_can_manage(identity: dict[str, str]) -> bool:
+    """Return True if the user has direct CAN_MANAGE permission on this Databricks App."""
+    acl = _get_databricks_app_acl()
+    if not acl:
+        return False
+    email = str(identity.get("email") or "").strip().lower()
+    username = str(identity.get("username") or "").strip().lower()
+    for entry in acl:
+        if not isinstance(entry, dict):
+            continue
+        user_name = str(entry.get("user_name") or "").strip().lower()
+        if user_name and user_name in {email, username}:
+            perms = entry.get("all_permissions") or []
+            if any(
+                isinstance(p, dict) and str(p.get("permission_level") or "").upper() == "CAN_MANAGE"
+                for p in perms
+            ):
+                return True
+    return False
+
+
 def _is_databricks_workspace_admin(request: Request, identity: dict[str, str]) -> bool:
     username = str(identity.get("username") or "").strip().lower()
     email = str(identity.get("email") or "").strip().lower()
@@ -161,6 +182,8 @@ def _is_databricks_workspace_admin(request: Request, identity: dict[str, str]) -
         if x.strip()
     }
     if (username and username in allowlist) or (email and email in allowlist):
+        return True
+    if _has_app_can_manage(identity):
         return True
 
     cache_key = email or username
@@ -296,8 +319,14 @@ def resolve_or_provision_workspace_user(
                     status_code=403,
                     detail="Your account has been disabled by an administrator.",
                 )
-            # Bootstrap first Databricks workspace admin into SUPER_ADMIN if none exists yet.
-            if existing.role == UserRole.USER and existing.org_id == "workspace":
+            # Ensure Databricks App managers / first workspace admin keep SUPER_ADMIN.
+            if existing.role == UserRole.USER and _has_app_can_manage(identity):
+                try:
+                    user_repo.update_user(existing.user_id, {"role": UserRole.SUPER_ADMIN.value})
+                    existing = user_repo.get_user_by_username(existing.username) or existing
+                except Exception:
+                    existing = existing.model_copy(update={"role": UserRole.SUPER_ADMIN})
+            elif existing.role == UserRole.USER and existing.org_id == "workspace":
                 try:
                     ws_admins = [
                         u
@@ -314,7 +343,9 @@ def resolve_or_provision_workspace_user(
         raise
     except Exception as exc:
         logger.debug("[workspace-identity] user lookup failed: %s", exc)
-        return _session_user_from_identity(identity)
+        return _session_user_from_identity(
+            identity, is_admin=_is_databricks_workspace_admin(request, identity)
+        )
 
     is_admin = _is_databricks_workspace_admin(request, identity)
     if background_tasks is not None:
