@@ -129,6 +129,19 @@ def resolve_or_provision_workspace_user(
     user_repo = get_user_repository()
     try:
         existing = user_repo.get_user_by_username(identity["username"])
+        if not existing and identity.get("email"):
+            email_lower = str(identity["email"]).strip().lower()
+            try:
+                existing = next(
+                    (
+                        u
+                        for u in user_repo.list_users()
+                        if str(u.email or "").strip().lower() == email_lower
+                    ),
+                    None,
+                )
+            except Exception:
+                existing = None
         if existing:
             # Bootstrap first Databricks workspace admin into SUPER_ADMIN if none exists yet.
             if existing.role == UserRole.USER and existing.org_id == "workspace":

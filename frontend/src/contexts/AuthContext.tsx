@@ -115,12 +115,13 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
     }, []);
 
     useEffect(() => {
-        if (!configChecked || AUTH_DISABLED) {
-            if (AUTH_DISABLED) {
-                setUser(DEMO_USER);
-                setToken('demo');
-                setIsLoading(false);
-            }
+        if (!configChecked) {
+            return;
+        }
+        if (AUTH_DISABLED && !isWorkspaceNative) {
+            setUser(DEMO_USER);
+            setToken('demo');
+            setIsLoading(false);
             return;
         }
 
