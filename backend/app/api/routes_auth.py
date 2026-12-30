@@ -252,6 +252,7 @@ async def get_me(current_user: User = Depends(get_current_user)):
     return {
         "user_id": user_data.user_id,
         "username": user_data.username,
+        "email": user_data.email,
         "role": user_data.role,
         "name": user_data.name,
         "allowed_datasources": sc["allowed_datasources"],

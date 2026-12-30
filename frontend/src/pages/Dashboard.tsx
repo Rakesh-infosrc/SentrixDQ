@@ -17,7 +17,7 @@ import {
   LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend, AreaChart, Area,
 } from "recharts";
 import { useConnectionContext, type Datasource as DatasourceType } from "@/contexts/ConnectionContext";
-import { useAuth } from "@/contexts/AuthContext";
+import { getUserDisplayName, useAuth } from "@/contexts/AuthContext";
 import { apiGet } from "@/lib/api";
 import { useNavigate, useSearchParams } from "react-router-dom";
 import { 
@@ -521,7 +521,7 @@ export default function Dashboard() {
               <div className="bento-card bento-aura-mist p-5 flex flex-col justify-between min-h-[175px]">
                 <div className="space-y-2">
                   <p className="text-[17px] font-bold tracking-tight text-slate-900 leading-snug">
-                    {user?.username || "Team"},{" "}
+                    {getUserDisplayName(user) || "Team"},{" "}
                     <span className="text-sky-700">
                       {globalSummaryData.failing_tables === 0
                         ? "your data pipelines are performing reliably."
@@ -662,11 +662,11 @@ export default function Dashboard() {
                 <div className="flex items-center gap-3 min-w-0">
                   <div className="h-11 w-11 rounded-full bg-gradient-to-br from-sky-400 to-cyan-600 p-0.5 shadow-sm shrink-0">
                     <div className="h-full w-full rounded-full bg-white flex items-center justify-center text-xs font-extrabold text-slate-900">
-                      {user?.username?.substring(0, 2).toUpperCase() || "DA"}
+                      {getUserDisplayName(user).substring(0, 2).toUpperCase() || "DA"}
                     </div>
                   </div>
                   <div className="min-w-0">
-                    <div className="text-sm font-bold text-slate-900 truncate">{user?.username || "demo-admin"}</div>
+                    <div className="text-sm font-bold text-slate-900 truncate">{getUserDisplayName(user) || "User"}</div>
                     <div className="text-[11px] text-slate-500 truncate">
                       {filteredConnections.length} Active Connection{filteredConnections.length === 1 ? "" : "s"} · {globalSummaryData.coverage_pct}% Healthy
                     </div>

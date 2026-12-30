@@ -16,7 +16,7 @@ import { ChevronLeft, LogOut, ShieldCheck } from "lucide-react";
 import { SentrixLogo } from "@/components/icons/SentrixLogo";
 import { useLocation, useNavigate } from "react-router-dom";
 import { cn } from "@/lib/utils";
-import { useAuth } from "@/contexts/AuthContext";
+import { getUserDisplayName, useAuth } from "@/contexts/AuthContext";
 import { Avatar, AvatarFallback } from "@/components/ui/avatar";
 import { Button } from "@/components/ui/button";
 
@@ -250,16 +250,16 @@ export function AppSidebar() {
       <SidebarFooter className="p-3 border-t border-slate-100/80 space-y-2">
         <SidebarMenu>
           <SidebarMenuItem>
-            <SidebarMenuButton asChild size="lg" className="w-full hover:bg-slate-50 rounded-2xl px-2.5" tooltip={user?.username}>
+            <SidebarMenuButton asChild size="lg" className="w-full hover:bg-slate-50 rounded-2xl px-2.5" tooltip={getUserDisplayName(user)}>
               <div className="flex items-center w-full">
                 <Avatar className="h-8 w-8 rounded-full border-2 border-sky-200 shadow-sm">
                   <AvatarFallback className="bg-gradient-to-br from-sky-100 to-cyan-50 text-slate-900 text-xs font-bold">
-                    {user?.username?.substring(0, 2).toUpperCase() || "US"}
+                    {getUserDisplayName(user).substring(0, 2).toUpperCase() || "US"}
                   </AvatarFallback>
                 </Avatar>
                 {!collapsed && (
                   <div className="flex flex-col items-start min-w-0 ml-2 flex-1">
-                    <span className="text-xs font-bold text-slate-700 truncate">{user?.username}</span>
+                    <span className="text-xs font-bold text-slate-700 truncate">{getUserDisplayName(user)}</span>
                     <span className="text-[10px] text-slate-400 truncate uppercase tracking-tighter">{user?.role}</span>
                   </div>
                 )}

@@ -9,7 +9,7 @@ import { cn } from "@/lib/utils";
 import { Database, ChevronDown, RefreshCcw, Bell, LayoutGrid, Settings, ShieldCheck, LogOut } from "lucide-react";
 import * as React from "react";
 import { useLocation, Link } from "react-router-dom";
-import { useAuth } from "@/contexts/AuthContext";
+import { getUserDisplayName, useAuth } from "@/contexts/AuthContext";
 import { useConnectionContext, type Datasource } from "@/contexts/ConnectionContext";
 import { isConnectionAllowed } from "@/lib/auth-utils";
 import {
@@ -265,7 +265,7 @@ export function AppHeader({ className }: { className?: string }) {
             <Button variant="ghost" className="h-8 w-8 rounded-full p-0 border border-slate-200">
               <Avatar className="h-full w-full">
                 <AvatarFallback className="bg-indigo-50 text-indigo-600 text-[10px] font-black uppercase">
-                  {user?.username?.substring(0, 2) || "US"}
+                  {getUserDisplayName(user).substring(0, 2) || "US"}
                 </AvatarFallback>
               </Avatar>
             </Button>
@@ -273,7 +273,7 @@ export function AppHeader({ className }: { className?: string }) {
           <DropdownMenuContent align="end" className="w-56 rounded-xl shadow-2xl border-border/40">
             <DropdownMenuLabel>
                 <div className="flex flex-col">
-                    <span className="text-sm font-bold text-slate-800">{user?.username}</span>
+                    <span className="text-sm font-bold text-slate-800">{getUserDisplayName(user)}</span>
                     <span className="text-[10px] text-slate-500 uppercase tracking-widest">{user?.role}</span>
                 </div>
             </DropdownMenuLabel>

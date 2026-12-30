@@ -20,6 +20,8 @@ export interface MyApplicationAccess {
 export interface User {
     userId: string;
     username: string;
+    name?: string;
+    email?: string;
     role: UserRole;
     allowedDatasources: string[];
     allowedConnections: string[];
@@ -27,6 +29,16 @@ export interface User {
     allowedDashboards: string[];
     assignedApplicationIds: string[];
     myApplications: MyApplicationAccess[];
+}
+
+export function getUserDisplayName(user: User | null | undefined): string {
+    if (!user) return '';
+    const name = user.name?.trim();
+    const email = user.email?.trim();
+    const username = user.username?.trim();
+    if (name) return name;
+    if (email) return email;
+    return username || '';
 }
 
 function normalizeMe(me: Record<string, unknown>): User {
@@ -50,6 +62,8 @@ function normalizeMe(me: Record<string, unknown>): User {
                   ? me.userId
                   : '',
         username: String(me.username ?? ''),
+        name: typeof me.name === 'string' ? me.name.trim() : '',
+        email: typeof me.email === 'string' ? me.email.trim() : '',
         role,
         allowedDatasources: (me.allowed_datasources as string[]) ?? (me.allowedDatasources as string[]) ?? [],
         allowedConnections:
@@ -80,17 +94,26 @@ interface AuthContextType {
     isAdmin: boolean;
     isSuperAdmin: boolean;
     isLoading: boolean;
+    authError: string | null;
 }
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined);
 
+const HOSTED_DATABRICKS_APP =
+    typeof window !== 'undefined' && window.location.hostname.endsWith('.databricksapps.com');
+
 export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) => {
-    const [isWorkspaceNative, setIsWorkspaceNative] = useState(false);
-    const [configChecked, setConfigChecked] = useState(false);
+    const [isWorkspaceNative, setIsWorkspaceNative] = useState(HOSTED_DATABRICKS_APP);
+    const [configChecked, setConfigChecked] = useState(HOSTED_DATABRICKS_APP);
     const skipLocalAuth = shouldSkipLocalAuth(isWorkspaceNative);
-    const [user, setUser] = useState<User | null>(() => (AUTH_DISABLED ? DEMO_USER : null));
-    const [token, setToken] = useState<string | null>(() => (AUTH_DISABLED ? 'demo' : getAuthToken()));
-    const [isLoading, setIsLoading] = useState(() => !AUTH_DISABLED);
+    const [user, setUser] = useState<User | null>(() =>
+        AUTH_DISABLED && !HOSTED_DATABRICKS_APP ? DEMO_USER : null,
+    );
+    const [token, setToken] = useState<string | null>(() =>
+        AUTH_DISABLED && !HOSTED_DATABRICKS_APP ? 'demo' : getAuthToken(),
+    );
+    const [isLoading, setIsLoading] = useState(() => !AUTH_DISABLED || HOSTED_DATABRICKS_APP);
+    const [authError, setAuthError] = useState<string | null>(null);
 
     useEffect(() => {
         let cancelled = false;
@@ -170,12 +193,16 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             try {
                 const me = await apiGet<Record<string, unknown>>('/auth/me', 15_000);
                 const normalized = normalizeMe(me);
+                setAuthError(null);
                 setUser(normalized);
                 setAuthUserJson(JSON.stringify(normalized));
                 setToken('workspace');
             } catch (err: unknown) {
                 const status = (err as { status?: number })?.status;
-                if (status === 0 || status === 408 || (status ?? 0) >= 500) {
+                const msg = (err as { message?: string })?.message;
+                if (status === 403) {
+                    setAuthError(msg || 'Permission Required: your access to this app has been revoked.');
+                } else if (status === 0 || status === 408 || (status ?? 0) >= 500) {
                     console.warn('Workspace session check failed — Databricks App proxy may still be starting.');
                 } else {
                     console.warn('Workspace authentication failed:', err);
@@ -298,8 +325,9 @@ export const AuthProvider: React.FC<{ children: ReactNode }> = ({ children }) =>
             isAdmin: user?.role === 'ADMIN' || user?.role === 'SUPER_ADMIN',
             isSuperAdmin: user?.role === 'SUPER_ADMIN',
             isLoading,
+            authError,
         }),
-        [user, token, isWorkspaceNative, login, logout, skipLocalAuth, isLoading],
+        [user, token, isWorkspaceNative, login, logout, skipLocalAuth, isLoading, authError],
     );
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

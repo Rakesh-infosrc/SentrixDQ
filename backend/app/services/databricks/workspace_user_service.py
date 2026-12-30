@@ -8,7 +8,7 @@ import time
 from uuid import uuid4
 
 import requests
-from fastapi import BackgroundTasks, Request
+from fastapi import BackgroundTasks, HTTPException, Request
 
 from app.core.container import get_user_repository
 from app.domain.auth_models import User, UserRole
@@ -24,6 +24,53 @@ logger = logging.getLogger(__name__)
 
 _WS_ADMIN_CACHE: dict[str, tuple[float, bool]] = {}
 _WS_ADMIN_TTL_SEC = 300.0
+_APP_ACL_CACHE: dict[str, tuple[float, list[dict]]] = {}
+_APP_ACL_TTL_SEC = 15.0
+
+
+def _get_databricks_app_acl() -> list[dict] | None:
+    """Fetch Databricks App ACL via Service Principal (cached 15s for instant revocation)."""
+    app_name = (os.getenv("DATABRICKS_APP_NAME") or "sentrixdq").strip()
+    now = time.time()
+    cached = _APP_ACL_CACHE.get(app_name)
+    if cached and now - cached[0] < _APP_ACL_TTL_SEC:
+        return cached[1]
+    try:
+        from databricks.sdk import WorkspaceClient
+
+        w = WorkspaceClient()
+        resp = w.api_client.do("GET", f"/api/2.0/permissions/apps/{app_name}")
+        acl = resp.get("access_control_list") if isinstance(resp, dict) else None
+        if isinstance(acl, list):
+            _APP_ACL_CACHE[app_name] = (now, acl)
+            return acl
+    except Exception as exc:
+        logger.debug("[workspace-identity] App ACL check skipped: %s", exc)
+    return None
+
+
+def _enforce_databricks_app_acl(request: Request, identity: dict[str, str]) -> None:
+    """Deny access immediately if user was removed from Databricks App permissions."""
+    acl = _get_databricks_app_acl()
+    if acl is None:
+        return
+    email = str(identity.get("email") or "").strip().lower()
+    username = str(identity.get("username") or "").strip().lower()
+    for entry in acl:
+        if not isinstance(entry, dict):
+            continue
+        user_name = str(entry.get("user_name") or "").strip().lower()
+        group_name = str(entry.get("group_name") or "").strip().lower()
+        if group_name == "users":
+            return
+        if user_name and user_name in {email, username}:
+            return
+        if group_name == "admins" and _is_databricks_workspace_admin(request, identity):
+            return
+    raise HTTPException(
+        status_code=403,
+        detail="Permission Required: your access to this Databricks App has been revoked.",
+    )
 
 
 def _is_databricks_workspace_admin(request: Request, identity: dict[str, str]) -> bool:
@@ -126,23 +173,40 @@ def resolve_or_provision_workspace_user(
     if not identity.get("username"):
         return None
 
+    _enforce_databricks_app_acl(request, identity)
+
     user_repo = get_user_repository()
     try:
         existing = user_repo.get_user_by_username(identity["username"])
-        if not existing and identity.get("email"):
+        if identity.get("email"):
             email_lower = str(identity["email"]).strip().lower()
             try:
-                existing = next(
+                all_users = user_repo.list_users()
+                named_match = next(
                     (
                         u
-                        for u in user_repo.list_users()
+                        for u in all_users
                         if str(u.email or "").strip().lower() == email_lower
+                        and str(u.name or "").strip()
+                        and str(u.name or "").strip().lower() != email_lower
                     ),
                     None,
                 )
+                if named_match:
+                    existing = named_match
+                elif not existing:
+                    existing = next(
+                        (u for u in all_users if str(u.email or "").strip().lower() == email_lower),
+                        None,
+                    )
             except Exception:
-                existing = None
+                pass
         if existing:
+            if not getattr(existing, "is_active", True):
+                raise HTTPException(
+                    status_code=403,
+                    detail="Your account has been disabled by an administrator.",
+                )
             # Bootstrap first Databricks workspace admin into SUPER_ADMIN if none exists yet.
             if existing.role == UserRole.USER and existing.org_id == "workspace":
                 try:
@@ -157,6 +221,8 @@ def resolve_or_provision_workspace_user(
                 except Exception as exc:
                     logger.debug("[workspace-identity] workspace admin bootstrap check skipped: %s", exc)
             return existing
+    except HTTPException:
+        raise
     except Exception as exc:
         logger.debug("[workspace-identity] user lookup failed: %s", exc)
         return _session_user_from_identity(identity)
